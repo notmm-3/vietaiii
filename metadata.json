@@ -1,0 +1,6 @@
+{
+  "name": "VIET AI",
+  "description": "Global stock and crypto trading & investment platform with AI bots, copy trading, and premium signals.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1 @@
+CREATE POLICY payment_document_admin_delete ON storage.objects FOR DELETE TO authenticated USING(bucket_id='payment-documents' AND public.has_role(auth.uid(),'admin'));

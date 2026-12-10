@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://vietai.dev/</loc><priority>1.0</priority></url>
+  <url><loc>https://vietai.dev/about</loc><priority>0.9</priority></url>
+  <url><loc>https://vietai.dev/company</loc><priority>0.7</priority></url>
+  <url><loc>https://vietai.dev/careers</loc><priority>0.6</priority></url>
+  <url><loc>https://vietai.dev/blog</loc><priority>0.7</priority></url>
+  <url><loc>https://vietai.dev/reviews</loc><priority>0.7</priority></url>
+  <url><loc>https://vietai.dev/help</loc><priority>0.6</priority></url>
+  <url><loc>https://vietai.dev/terms</loc><priority>0.4</priority></url>
+  <url><loc>https://vietai.dev/privacy</loc><priority>0.4</priority></url>
+  <url><loc>https://vietai.dev/auth</loc><priority>0.5</priority></url>
+  <url><loc>https://vietai.dev/platform/live-markets</loc><priority>0.8</priority></url>
+  <url><loc>https://vietai.dev/platform/ai-bots</loc><priority>0.8</priority></url>
+  <url><loc>https://vietai.dev/platform/mining</loc><priority>0.8</priority></url>
+  <url><loc>https://vietai.dev/platform/gold-mining</loc><priority>0.8</priority></url>
+  <url><loc>https://vietai.dev/platform/copy-trading</loc><priority>0.8</priority></url>
+  <url><loc>https://vietai.dev/platform/premium-signals</loc><priority>0.8</priority></url>
+  <url><loc>https://vietai.dev/faq</loc><priority>0.8</priority></url>
+  <url><loc>https://vietai.dev/learn</loc><priority>0.8</priority></url>
+  <url><loc>https://vietai.dev/learn/what-is-ai-trading</loc><priority>0.7</priority></url>
+  <url><loc>https://vietai.dev/learn/what-is-algorithmic-trading</loc><priority>0.7</priority></url>
+  <url><loc>https://vietai.dev/learn/what-is-copy-trading</loc><priority>0.7</priority></url>
+  <url><loc>https://vietai.dev/learn/what-are-trading-signals</loc><priority>0.7</priority></url>
+  <url><loc>https://vietai.dev/learn/what-is-forex-trading</loc><priority>0.7</priority></url>
+  <url><loc>https://vietai.dev/learn/what-is-a-crypto-wallet</loc><priority>0.7</priority></url>
+  <url><loc>https://vietai.dev/learn/how-to-receive-usdt</loc><priority>0.7</priority></url>
+  <url><loc>https://vietai.dev/learn/what-is-cloud-mining</loc><priority>0.7</priority></url>
+  <url><loc>https://vietai.dev/learn/gold-investment-guide</loc><priority>0.7</priority></url>
+  <url><loc>https://vietai.dev/learn/risks-of-automated-trading</loc><priority>0.7</priority></url>
+</urlset>

@@ -1,0 +1,146 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1792752884838,
+      "tag": "0000_attach_new_user_trigger",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1792828109941,
+      "tag": "0001_private_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1793139350223,
+      "tag": "0002_signup_phone",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1793814450513,
+      "tag": "0003_create_mining_contracts",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1793814802391,
+      "tag": "0004_create_service_connections",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1793860059096,
+      "tag": "0005_create_support_messages_and_sent_emails",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794295817492,
+      "tag": "0006_account_activity",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1794625710757,
+      "tag": "0007_secure_kyc_documents_and_atomic_claims",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795275070370,
+      "tag": "0008_delegated_agent_access_and_account_controls",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795275288625,
+      "tag": "0009_atomic_transaction_settlement_and_payment_capabilities",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795275340142,
+      "tag": "0010_persist_cashed_out_profit",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795275604066,
+      "tag": "0011_assigned_agent_chat_read",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795276154691,
+      "tag": "0012_atomic_member_transfers",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795276416380,
+      "tag": "0013_admin_payment_document_cleanup",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1795276497218,
+      "tag": "0014_signup_members_without_automatic_admin_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1795277494812,
+      "tag": "0015_soft_delete_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796267274920,
+      "tag": "0016_reliable_claim_approval_and_crediting",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796357754323,
+      "tag": "0017_silent_multi_balance_editing",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796481898772,
+      "tag": "0018_private_live_account_updates",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796623954501,
+      "tag": "0019_atomic_member_funding_submission",
+      "breakpoints": true
+    }
+  ]
+}

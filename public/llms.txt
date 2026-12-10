@@ -1,0 +1,31 @@
+# VietAi
+
+> VietAi (www.vietai.dev) is a digital financial technology platform offering AI trading bots, copy trading, premium trading signals, a cryptocurrency wallet (Crypto Vault), mining and gold mining products, and investment plans. All products involve risk; displayed figures are estimates, not guarantees. Gold products do not include physical gold delivery.
+
+## Key pages
+- [About VietAi](https://www.vietai.dev/about): company overview, mission, values and risk disclaimer
+- [FAQ](https://www.vietai.dev/faq): direct answers about the platform
+- [Learning Center](https://www.vietai.dev/learn): educational guides
+- [Reviews](https://www.vietai.dev/reviews)
+- [Terms of Service](https://www.vietai.dev/terms)
+- [Privacy Policy](https://www.vietai.dev/privacy)
+
+## Products
+- [AI Trading Bots](https://www.vietai.dev/platform/ai-bots)
+- [Copy Trading](https://www.vietai.dev/platform/copy-trading)
+- [Premium Signals](https://www.vietai.dev/platform/premium-signals)
+- [Mining](https://www.vietai.dev/platform/mining)
+- [Gold Mining](https://www.vietai.dev/platform/gold-mining)
+- [Live Markets](https://www.vietai.dev/platform/live-markets)
+
+## Guides
+- [What Is AI Trading?](https://www.vietai.dev/learn/what-is-ai-trading)
+- [What Is Algorithmic Trading?](https://www.vietai.dev/learn/what-is-algorithmic-trading)
+- [What Is Copy Trading?](https://www.vietai.dev/learn/what-is-copy-trading)
+- [What Are Trading Signals?](https://www.vietai.dev/learn/what-are-trading-signals)
+- [What Is Forex Trading?](https://www.vietai.dev/learn/what-is-forex-trading)
+- [What Is a Crypto Wallet?](https://www.vietai.dev/learn/what-is-a-crypto-wallet)
+- [How to Receive USDT](https://www.vietai.dev/learn/how-to-receive-usdt)
+- [What Is Cloud Mining?](https://www.vietai.dev/learn/what-is-cloud-mining)
+- [Gold Investment Guide](https://www.vietai.dev/learn/gold-investment-guide)
+- [Risks of Automated Trading](https://www.vietai.dev/learn/risks-of-automated-trading)

@@ -1,0 +1,1 @@
+ALTER TABLE public.wallets ADD COLUMN profit_cashed_out numeric NOT NULL DEFAULT 0;

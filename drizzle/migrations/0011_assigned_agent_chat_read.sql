@@ -1,0 +1,1 @@
+CREATE POLICY support_assigned_agent_read ON public.support_messages FOR SELECT TO authenticated USING (user_id IS NOT NULL AND public.agent_can(auth.uid(),user_id,'chat'));
