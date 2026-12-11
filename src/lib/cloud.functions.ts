@@ -751,12 +751,12 @@ export const cloudSetUserServiceAccess = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-/** Admin: pause, resume, or disconnect a user's active investment service. */
+/** Admin: pause, resume, disconnect, or reconnect a user's investment service. */
 export const cloudManageServiceConnection = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) =>
     z.object({
-      action: z.enum(["pause", "resume", "disconnect"]),
+      action: z.enum(["pause", "resume", "disconnect", "reconnect"]),
       userId: z.string().min(1),
       kind: z.enum(["bot", "copy", "mining", "investment", "signal"]),
       refId: z.string().min(1),
@@ -776,14 +776,46 @@ export const cloudManageServiceConnection = createServerFn({ method: "POST" })
       .from("site_settings")
       .upsert({ key: "service_controls", value: { ...current, pausedServices }, updated_at: new Date().toISOString() }, { onConflict: "key" });
 
-    if (data.action === "disconnect" && (data.kind === "bot" || data.kind === "copy" || data.kind === "mining")) {
-      await supabaseAdmin
+    if ((data.action === "disconnect" || data.action === "reconnect") && (data.kind === "bot" || data.kind === "copy" || data.kind === "mining")) {
+      const targetActive = data.action === "reconnect";
+      const { data: exactMatch } = await supabaseAdmin
         .from("service_connections")
-        .update({ active: false })
+        .select("id")
         .eq("user_id", data.userId)
         .eq("kind", data.kind)
         .eq("ref_id", data.refId)
-        .eq("active", true);
+        .eq("started_at", data.startedAt)
+        .limit(1);
+
+      if (exactMatch && exactMatch.length > 0) {
+        await supabaseAdmin
+          .from("service_connections")
+          .update({ active: targetActive })
+          .eq("id", exactMatch[0]!.id);
+      } else if (data.action === "disconnect") {
+        await supabaseAdmin
+          .from("service_connections")
+          .update({ active: false })
+          .eq("user_id", data.userId)
+          .eq("kind", data.kind)
+          .eq("ref_id", data.refId)
+          .eq("active", true);
+      } else {
+        const { data: latestMatch } = await supabaseAdmin
+          .from("service_connections")
+          .select("id")
+          .eq("user_id", data.userId)
+          .eq("kind", data.kind)
+          .eq("ref_id", data.refId)
+          .order("started_at", { ascending: false })
+          .limit(1);
+        if (latestMatch && latestMatch.length > 0) {
+          await supabaseAdmin
+            .from("service_connections")
+            .update({ active: true })
+            .eq("id", latestMatch[0]!.id);
+        }
+      }
     }
     return { ok: true };
   });

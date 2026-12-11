@@ -100,17 +100,23 @@ const BLOCKED_MESSAGE = "This account has been blocked by an administrator. Plea
 
 export async function cloudSignIn(email: string, password: string): Promise<{ ok: boolean; error?: string }> {
   const trimmedEmail = email.trim();
-  const { error } = await supabase.auth.signInWithPassword({ email: trimmedEmail, password });
-  if (!error) {
-    markSessionAlive();
-    const res = await refreshCloud();
-    if (!res.ok) return res;
-    const user = useStore.getState().currentUser();
-    if (user?.suspended) {
-      await cloudSignOut();
-      return { ok: false, error: BLOCKED_MESSAGE };
+  let authError: { message: string } | null = null;
+  try {
+    const { error } = await supabase.auth.signInWithPassword({ email: trimmedEmail, password });
+    authError = error;
+    if (!error) {
+      markSessionAlive();
+      const res = await refreshCloud();
+      if (!res.ok) return res;
+      const user = useStore.getState().currentUser();
+      if (user?.suspended) {
+        await cloudSignOut();
+        return { ok: false, error: BLOCKED_MESSAGE };
+      }
+      return { ok: true };
     }
-    return { ok: true };
+  } catch (e) {
+    authError = { message: e instanceof Error ? e.message : "Could not sign in" };
   }
 
   // Fallback to local store account when remote Supabase sign-in fails or backend is standalone
@@ -128,12 +134,12 @@ export async function cloudSignIn(email: string, password: string): Promise<{ ok
     return { ok: true };
   }
 
-  if (/banned/i.test(error.message)) {
+  if (authError && /banned/i.test(authError.message)) {
     const status = await checkBannedAccountReason({ data: { email: trimmedEmail } }).catch(() => ({ reason: "unknown" as const }));
     if (status.reason === "blocked") return { ok: false, error: BLOCKED_MESSAGE };
     return { ok: false, error: "Account not found" };
   }
-  return { ok: false, error: error.message };
+  return { ok: false, error: authError?.message || "Invalid email or password" };
 }
 
 export async function cloudSignUp(data: {
@@ -145,18 +151,24 @@ export async function cloudSignUp(data: {
   signupToken?: string;
 }): Promise<{ ok: boolean; error?: string; needsEmailConfirm?: boolean }> {
   const trimmedEmail = data.email.trim();
-  const { data: res, error } = await supabase.auth.signUp({
-    email: trimmedEmail,
-    password: data.password,
-    options: {
-      emailRedirectTo: `${window.location.origin}/auth`,
-      data: { full_name: data.fullName, phone: data.phone ?? null, referred_by: data.referral ?? null, ...(data.signupToken ? { signup_token: data.signupToken } : {}) },
-    },
-  });
-  if (!error && res.session) {
-    markSessionAlive();
-    await refreshCloud();
-    return { ok: true };
+  let error: { message: string } | null = null;
+  try {
+    const { data: res, error: signUpError } = await supabase.auth.signUp({
+      email: trimmedEmail,
+      password: data.password,
+      options: {
+        emailRedirectTo: `${window.location.origin}/auth`,
+        data: { full_name: data.fullName, phone: data.phone ?? null, referred_by: data.referral ?? null, ...(data.signupToken ? { signup_token: data.signupToken } : {}) },
+      },
+    });
+    error = signUpError;
+    if (!error && res.session) {
+      markSessionAlive();
+      await refreshCloud();
+      return { ok: true };
+    }
+  } catch (e) {
+    error = { message: e instanceof Error ? e.message : "Could not create account" };
   }
 
   // Standalone fallback: allow local registration / password update for owner when cloud backend isn't wired
@@ -552,19 +564,21 @@ export function startCloudSync() {
   window.addEventListener("focus", refreshVisibleAccount);
   window.setInterval(refreshVisibleAccount, 15000);
 
-  supabase.auth.onAuthStateChange((event) => {
-    if (event === "SIGNED_OUT") {
-      lastWallet = "";
-      retryAfter = 0;
-      lastSyncError = undefined;
-      reportedRejections.clear();
-      setSilentImpersonation(false);
-      useStore.setState({ currentUserId: null, impersonatorId: null });
-      return;
-    }
-    // Defer work until the auth client's session lock is released.
-    if (event === "SIGNED_IN" || event === "USER_UPDATED") setTimeout(() => { void refreshCloud(); }, 0);
-  });
+  try {
+    supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT") {
+        lastWallet = "";
+        retryAfter = 0;
+        lastSyncError = undefined;
+        reportedRejections.clear();
+        setSilentImpersonation(false);
+        useStore.setState({ currentUserId: null, impersonatorId: null });
+        return;
+      }
+      // Defer work until the auth client's session lock is released.
+      if (event === "SIGNED_IN" || event === "USER_UPDATED") setTimeout(() => { void refreshCloud(); }, 0);
+    });
+  } catch { /* standalone mode */ }
 
   window.addEventListener("online", refreshVisibleAccount);
 

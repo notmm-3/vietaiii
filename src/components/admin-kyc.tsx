@@ -110,7 +110,7 @@ export function AdminKycTab() {
         {entries !== null && visible.length === 0 && !error && <div className="py-10 text-center text-sm text-muted-foreground">No submissions in this queue.</div>}
         <div className="space-y-3">{visible.map((entry) => (
           <div key={entry.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-border/50 p-4 text-sm">
-            <div className="min-w-[200px] flex-1"><div className="font-medium">{entry.fullName}</div><div className="break-all text-xs text-muted-foreground">{entry.accountEmail}</div><div className="mt-1 text-xs text-muted-foreground">Submitted {new Date(entry.submittedAt).toLocaleString()}</div></div>
+            <div className="min-w-0 w-full sm:w-auto sm:min-w-[200px] sm:flex-1"><div className="font-medium">{entry.fullName}</div><div className="break-all text-xs text-muted-foreground">{entry.accountEmail}</div><div className="mt-1 text-xs text-muted-foreground">Submitted {new Date(entry.submittedAt).toLocaleString()}</div></div>
             <Badge className={`capitalize ${statusClass(entry.status)}`}>{entry.status}</Badge>
             <Button size="sm" variant="outline" onClick={() => setSelectedId(entry.id)}><Fingerprint className="mr-1.5 h-3.5 w-3.5" />Review details</Button>
           </div>

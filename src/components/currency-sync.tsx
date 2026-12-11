@@ -25,17 +25,31 @@ export function CurrencySync({ children }: { children: ReactNode }) {
       const c = meta?.preferred_currency;
       if (typeof c === "string" && /^[A-Z]{3}$/.test(c)) { local = c; useCurrency.getState().setCurrency(c); }
     };
+    let unsubscribeAuth: (() => void) | undefined;
+    const onFocus = () => {
+      try {
+        void supabase.auth.getSession().then(({ data }) => { if (data.session) void fresh(); }).catch(() => {});
+      } catch { /* ignore */ }
+    };
     // Fetch fresh account data so a change made on another device is picked up.
-    const fresh = () => supabase.auth.getUser().then(({ data }) => applyUser(data.user?.user_metadata)).catch(() => {});
-    supabase.auth.getSession().then(({ data }) => { if (data.session) { applyUser(data.session.user?.user_metadata); void fresh(); } });
-    const { data: sub } = supabase.auth.onAuthStateChange((e, s) => { applyUser(s?.user?.user_metadata); if (e === "SIGNED_IN") void fresh(); });
-    const onFocus = () => { void supabase.auth.getSession().then(({ data }) => { if (data.session) void fresh(); }); };
-    window.addEventListener("focus", onFocus);
+    const fresh = () => {
+      try {
+        return supabase.auth.getUser().then(({ data }) => applyUser(data.user?.user_metadata)).catch(() => {});
+      } catch {
+        return Promise.resolve();
+      }
+    };
+    try {
+      void supabase.auth.getSession().then(({ data }) => { if (data.session) { applyUser(data.session.user?.user_metadata); void fresh(); } }).catch(() => {});
+      const { data: sub } = supabase.auth.onAuthStateChange((e, s) => { applyUser(s?.user?.user_metadata); if (e === "SIGNED_IN") void fresh(); });
+      unsubscribeAuth = () => sub.subscription.unsubscribe();
+      window.addEventListener("focus", onFocus);
+    } catch { /* ignore in standalone mode */ }
 
     // Other tabs.
     const onStorage = (e: StorageEvent) => { if (e.key === CURRENCY_KEY && e.newValue) useCurrency.setState({ currency: e.newValue }); };
     window.addEventListener("storage", onStorage);
-    return () => { clearInterval(t); sub.subscription.unsubscribe(); window.removeEventListener("storage", onStorage); window.removeEventListener("focus", onFocus); };
+    return () => { clearInterval(t); unsubscribeAuth?.(); window.removeEventListener("storage", onStorage); window.removeEventListener("focus", onFocus); };
   }, []);
 
   const key = enabled && hasRate ? currency : "USD";

@@ -162,10 +162,10 @@ export function PurchaseDialog({
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-3 pt-1">
-            <Button variant="secondary" className="h-12 text-base" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-2">
+            <Button variant="secondary" className="h-10 text-sm" onClick={() => onOpenChange(false)}>Cancel</Button>
             <Button
-              className="h-12 gradient-primary text-base font-semibold text-primary-foreground hover:opacity-90"
+              className="h-10 gradient-primary text-sm font-semibold text-primary-foreground hover:opacity-90"
               loading={saving}
               disabled={disabled || (!!crypto && (!addr || !rates[crypto.coin]?.price))}
               onClick={confirm}

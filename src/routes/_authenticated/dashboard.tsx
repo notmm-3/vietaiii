@@ -88,18 +88,19 @@ function Dashboard() {
           <h1 className="text-2xl font-bold md:text-3xl">Welcome back, {user.fullName.split(" ")[0]}!</h1>
           <p className="text-sm text-muted-foreground">Your investment dashboard overview</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           {hasDispatches && (
             <Button
+              size="sm"
               variant="outline"
               onClick={() => window.dispatchEvent(new CustomEvent("vietai:open-newsletter"))}
             >
-              <Newspaper className="mr-2 h-4 w-4 text-primary" />
+              <Newspaper className="mr-1.5 h-4 w-4 text-primary" />
               Newsletters
             </Button>
           )}
-          <Button variant="outline" onClick={() => setConnectOpen(true)}><WalletIcon className="mr-2 h-4 w-4" />Connect Wallet</Button>
-          <Button asChild className="bg-success text-success-foreground hover:bg-success/90"><Link to="/investment-plans"><ArrowUpRight className="mr-2 h-4 w-4" />Invest Now</Link></Button>
+          <Button size="sm" variant="outline" onClick={() => setConnectOpen(true)}><WalletIcon className="mr-1.5 h-4 w-4" />Connect Wallet</Button>
+          <Button size="sm" asChild className="bg-success text-success-foreground hover:bg-success/90"><Link to="/investment-plans"><ArrowUpRight className="mr-1.5 h-4 w-4" />Invest Now</Link></Button>
         </div>
       </div>
 
@@ -117,9 +118,9 @@ function Dashboard() {
             <Badge variant="outline" className={user.withdrawalsEnabled === false ? "border-warning/40 bg-warning/10 text-warning" : "border-success/40 bg-success/10 text-success"}>{user.withdrawalsEnabled === false ? "Withdrawal currently unavailable" : "Available for Withdrawal"}</Badge>
             {user.verified && kycStatus === "verified" && <Badge variant="outline" className="border-primary/40 bg-primary/10 text-primary"><CheckCircle2 className="mr-1 h-3 w-3" />Verified Account</Badge>}
           </div>
-          <div className="mt-4 flex gap-2">
-            <Button asChild className="flex-1 gradient-primary text-primary-foreground"><Link to="/wallet"><ArrowDownToLine className="mr-1 h-4 w-4" />Deposit</Link></Button>
-            <Button asChild variant="outline" className="flex-1"><Link to="/withdraw"><ArrowUpFromLine className="mr-1 h-4 w-4" />Withdraw</Link></Button>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button size="sm" asChild className="min-w-[110px] flex-1 gradient-primary text-primary-foreground"><Link to="/wallet"><ArrowDownToLine className="mr-1 h-4 w-4" />Deposit</Link></Button>
+            <Button size="sm" asChild variant="outline" className="min-w-[110px] flex-1"><Link to="/withdraw"><ArrowUpFromLine className="mr-1 h-4 w-4" />Withdraw</Link></Button>
           </div>
         </Card>
 
@@ -168,7 +169,7 @@ function Dashboard() {
             <Button asChild variant="outline"><Link to="/mining">Mining</Link></Button>
             <Button asChild variant="outline"><Link to="/gold-mining">Gold Mining</Link></Button>
           </div>
-          <div className="mt-6 grid grid-cols-4 gap-2">
+          <div className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4">
             {["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT"].map((s) => (
               <div key={s} className="rounded-lg border border-border/50 bg-card/40 p-3 text-center text-xs text-muted-foreground">{s.replace("USDT","")}</div>
             ))}
@@ -238,8 +239,8 @@ function Dashboard() {
           <div className="mb-3 flex items-center justify-between"><div className="font-semibold">Referrals</div><Link to="/referrals" className="text-xs text-primary hover:underline">Learn More</Link></div>
           <p className="text-xs text-muted-foreground">Invite friends and earn 5% commission on their trades.</p>
           <div className="mt-3 space-y-1"><Label>Personal Referral Link</Label>
-            <div className="flex gap-2"><Input readOnly value={`https://vietai.dev/ref/${user.referralCode}`} />
-              <Button className="gradient-primary text-primary-foreground" onClick={() => { navigator.clipboard.writeText(`https://vietai.dev/ref/${user.referralCode}`); toast.success("Copied to clipboard"); }}>Copy</Button>
+            <div className="flex flex-wrap gap-2 sm:flex-nowrap"><Input className="min-w-0 flex-1" readOnly value={`https://vietai.dev/ref/${user.referralCode}`} />
+              <Button size="sm" className="w-full shrink-0 gradient-primary text-primary-foreground sm:w-auto" onClick={() => { navigator.clipboard.writeText(`https://vietai.dev/ref/${user.referralCode}`); toast.success("Copied to clipboard"); }}>Copy</Button>
             </div>
           </div>
           <div className="mt-4 grid grid-cols-3 gap-2 text-center">

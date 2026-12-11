@@ -74,12 +74,12 @@ export function AdminSupportInbox() {
             </div>
             {!c.closed && (
               <div className="flex flex-wrap items-end gap-2">
-                <div className="min-w-[220px] flex-1">
+                <div className="min-w-0 w-full sm:w-auto sm:min-w-[220px] sm:flex-1">
                   <Label>Reply (emailed to {first.email})</Label>
                   <Textarea rows={2} value={drafts[c.chatId] ?? ""} onChange={(e) => setDrafts({ ...drafts, [c.chatId]: e.target.value })} />
                 </div>
-                <Button className="gradient-primary text-primary-foreground" onClick={() => void reply(c.chatId, target.id, first.email)}>Send reply</Button>
-                <Button variant="outline" onClick={async () => {
+                <Button size="sm" className="gradient-primary text-primary-foreground" onClick={() => void reply(c.chatId, target.id, first.email)}>Send reply</Button>
+                <Button size="sm" variant="outline" onClick={async () => {
                   if (!window.confirm("Close this chat? It will be cleared for the visitor but kept here.")) return;
                   await chatAdminClose({ data: { chatId: c.chatId } }); toast.success("Chat closed"); void load();
                 }}>Close chat</Button>

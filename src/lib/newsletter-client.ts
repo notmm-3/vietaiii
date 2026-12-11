@@ -9,9 +9,12 @@ import {
 } from "./newsletter.functions";
 import {
   buildBrandedNewsletterDraft,
+  pickMixedRandomImages,
+  parseNewsletterSections,
   type NewsletterCategory,
   type NewsletterDailyConfig,
   type NewsletterItem,
+  type NewsletterSection,
 } from "./newsletter-assets";
 import { useStore } from "./store";
 
@@ -73,15 +76,16 @@ function logLocalAdminPreviewEmail(item: NewsletterItem, overrideAdminEmail?: st
   ).trim();
   const admins = st.users.filter((u) => u.role === "admin");
   const stamp = new Date().toISOString();
+  const sections = parseNewsletterSections(item);
   useStore.setState({
     sentEmails: [
       {
         id: crypto.randomUUID(),
         to: recipient,
         userId: admins[0]?.id ?? null,
-        subject: `[Approval Needed] ${item.headline}`,
-        body: `${item.subtitle}\n\n${item.summary}\n\n${item.body}`,
-        template: "newsletter-preview",
+        subject: `[Admin Review] ${item.headline}`,
+        body: `${item.subtitle}\n\n${item.summary}\n\n${sections.map((s) => `${s.heading}\n${s.body}`).join("\n\n")}\n\nAttached visuals: ${item.images.join(", ")}`,
+        template: "newsletter-dispatch",
         createdAt: stamp,
       },
       ...st.sentEmails,
@@ -91,7 +95,7 @@ function logLocalAdminPreviewEmail(item: NewsletterItem, overrideAdminEmail?: st
         id: crypto.randomUUID(),
         userId: a.id,
         title: `Newsletter draft ready (${item.category.replace(/_/g, " ")})`,
-        body: `"${item.headline}" was composed and copied to ${recipient} for approval.`,
+        body: `"${item.headline}" was composed with ${item.images.length} mixed images and copied to ${recipient} for approval.`,
         read: false,
         createdAt: stamp,
       })),
@@ -119,6 +123,7 @@ export async function loadAdminNewsletters(): Promise<{
       const draft = buildBrandedNewsletterDraft({
         category: cat,
         hugeAmount: cfg.autoHugeAmount,
+        images: pickMixedRandomImages(cat, 6),
         autoDaily: true,
       });
       const item: NewsletterItem = {
@@ -154,6 +159,7 @@ export async function composeAdminNewsletter(input: {
   subtitle?: string;
   summary?: string;
   body?: string;
+  sections?: NewsletterSection[];
   highlightLabel?: string;
   highlightValue?: string;
   hugeAmount?: number;
@@ -182,10 +188,11 @@ export async function composeAdminNewsletter(input: {
       subtitle: input.subtitle,
       summary: input.summary,
       body: input.body,
+      sections: input.sections,
       highlightLabel: input.highlightLabel,
       highlightValue: input.highlightValue,
       hugeAmount: input.hugeAmount,
-      images: input.images,
+      images: input.images && input.images.length > 0 ? input.images : pickMixedRandomImages(input.category, 6),
     });
     const item: NewsletterItem = {
       ...draft,
@@ -210,6 +217,7 @@ export async function saveAdminNewsletterDraft(input: {
   subtitle: string;
   summary: string;
   body: string;
+  sections?: NewsletterSection[];
   highlightLabel: string;
   highlightValue: string;
   images: string[];
@@ -226,6 +234,7 @@ export async function saveAdminNewsletterDraft(input: {
             subtitle: input.subtitle,
             summary: input.summary,
             body: input.body,
+            sections: undefined,
             highlightLabel: input.highlightLabel,
             highlightValue: input.highlightValue,
             images: input.images,

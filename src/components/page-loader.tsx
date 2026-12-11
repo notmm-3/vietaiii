@@ -30,7 +30,10 @@ export function PageLoader() {
     if (isAccountReady()) return;
     setBooting(true);
     let alive = true;
-    supabase.auth.getSession().then(({ data }) => { if (alive && !data.session) setBooting(false); }).catch(() => setBooting(false));
+    Promise.resolve()
+      .then(() => supabase.auth.getSession())
+      .then(({ data }) => { if (alive && !data?.session) setBooting(false); })
+      .catch(() => setBooting(false));
     const off = onAccountReady(() => setBooting(false));
     const t = setTimeout(() => setBooting(false), 10000);
     return () => { alive = false; off(); clearTimeout(t); };

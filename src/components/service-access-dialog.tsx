@@ -132,17 +132,17 @@ export function ServiceAccessDialog({
 
           <div className="grid gap-2.5 sm:grid-cols-2">
             <Button
-              className="gradient-primary h-11 font-semibold text-primary-foreground"
+              className="gradient-primary h-10 font-semibold text-primary-foreground"
               onClick={() => go("/support")}
             >
               <LifeBuoy className="mr-1.5 h-4 w-4" /> Contact Support <ArrowRight className="ml-1.5 h-4 w-4" />
             </Button>
-            <Button variant="outline" className="h-11" onClick={() => go("/kyc")}>
+            <Button variant="outline" className="h-10" onClick={() => go("/kyc")}>
               <Fingerprint className="mr-1.5 h-4 w-4" /> Check KYC Status
             </Button>
           </div>
 
-          <div className="flex items-center justify-between pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <Button variant="ghost" size="sm" className="text-xs text-muted-foreground" onClick={() => go("/dashboard")}>
               Back to Dashboard
             </Button>

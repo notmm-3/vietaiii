@@ -20,9 +20,9 @@ export type CloudMirror = {
   settleTx?: (id: string, approve: boolean) => void;
   /** Persist a service activation (active=true inserts, active=false closes the matching open row). */
   saveServiceConnection?: (conn: ServiceConnection) => void;
-  /** Admin: pause, resume, or disconnect any member's service connection. */
+  /** Admin: pause, resume, disconnect, or reconnect any member's service connection. */
   manageServiceConnection?: (input: {
-    action: "pause" | "resume" | "disconnect";
+    action: "pause" | "resume" | "disconnect" | "reconnect";
     userId: string;
     kind: "bot" | "copy" | "mining" | "investment" | "signal";
     refId: string;

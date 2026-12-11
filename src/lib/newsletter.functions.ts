@@ -2,11 +2,18 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
+  NEWSLETTER_CATEGORY_META,
+  attachMixedImagesToSections,
   buildBrandedNewsletterDraft,
+  buildNewsletterEmailProps,
   formatNewsletterMoney,
+  normalizeNewsletterImageUrl,
+  parseNewsletterSections,
+  pickMixedRandomImages,
   type NewsletterCategory,
   type NewsletterDailyConfig,
   type NewsletterItem,
+  type NewsletterSection,
 } from "./newsletter-assets";
 
 const SITE = "https://vietai.dev";
@@ -18,11 +25,25 @@ const categorySchema = z.enum([
   "withdrawals",
 ]);
 
+const sectionSchema = z.object({
+  heading: z.string().trim().min(1).max(200),
+  body: z.string().trim().min(1).max(6000),
+  image: z.string().max(600).optional(),
+  caption: z.string().max(400).optional(),
+});
+
 const DEFAULT_DAILY_CFG: NewsletterDailyConfig = {
   dailyAutoEnabled: true,
   defaultCategory: "ai_systems",
   autoHugeAmount: 2500000,
 };
+
+function resolveAbsoluteEmailImageUrl(rawUrl: string): string {
+  const norm = normalizeNewsletterImageUrl(rawUrl);
+  if (/^https?:\/\//i.test(norm)) return norm;
+  const base = (process.env["APP_URL"] || SITE).replace(/\/$/, "");
+  return `${base}${norm.startsWith("/") ? norm : `/${norm}`}`;
+}
 
 async function assertAdmin(supabase: any, userId: string) {
   const { data } = await supabase.rpc("has_role", {
@@ -64,25 +85,20 @@ async function sendAdminPreviewCopy(
   const recipient = (overrideEmail ?? notifCfg?.email ?? "").trim();
   if (!recipient) return { emailSent: false, emailedTo: "" };
 
+  const templateData = buildNewsletterEmailProps(item, {
+    approvalMode: true,
+    baseUrl: (process.env["APP_URL"] || SITE).replace(/\/$/, ""),
+    resolveUrl: resolveAbsoluteEmailImageUrl,
+  });
+
   let emailSent = false;
   try {
     const { sendTemplateEmail } = await import(
       "@/lib/email-templates/send-email"
     );
-    const res = await sendTemplateEmail("account-notification", recipient, {
+    const res = await sendTemplateEmail("newsletter-dispatch", recipient, {
       idempotencyKey: `newsletter-preview-${item.id}`,
-      templateData: {
-        title: `[Approval Needed] ${item.headline}`.slice(0, 120),
-        message: `${item.subtitle}\n\n${item.summary}\n\n${item.body}\n\nIncludes ${item.images.length} attached editorial visual(s). Review and approve this newsletter in Admin -> Newsletters before it is shared with all users.`,
-        rows: [
-          { label: "Category", value: item.category.replace(/_/g, " ").toUpperCase() },
-          { label: item.highlightLabel, value: item.highlightValue },
-          { label: "Attached visuals", value: `${item.images.length} image(s)` },
-          { label: "Status", value: "Pending Admin Approval" },
-        ],
-        ctaLabel: "Review & Approve in Admin",
-        ctaUrl: `${SITE}/admin`,
-      },
+      templateData,
     });
     emailSent = res.sent;
   } catch (err) {
@@ -98,8 +114,8 @@ async function sendAdminPreviewCopy(
     await admin.from("sent_emails").insert({
       user_id: adminProfile?.id ?? null,
       to_email: recipient,
-      subject: `[Draft Preview] ${item.headline}`.slice(0, 120),
-      body: `${item.summary}\n\n${item.body}`.slice(0, 4000),
+      subject: `[Admin Review] ${item.headline}`.slice(0, 120),
+      body: `${item.summary}\n\n${templateData.sections.map((s) => `${s.heading}\n${s.body}`).join("\n\n")}`.slice(0, 4000),
       kind: "admin_newsletter_preview",
     });
   } catch {
@@ -117,6 +133,7 @@ async function generateNewsletterCopyWithGemini(params: {
   headline: string;
   subtitle: string;
   summary: string;
+  sections: NewsletterSection[];
   body: string;
   highlightLabel: string;
   highlightValue: string;
@@ -138,16 +155,17 @@ async function generateNewsletterCopyWithGemini(params: {
   });
   const amtText = formatNewsletterMoney(params.hugeAmount ?? 2500000);
   const prompt = [
-    `Write an institutional, branded VIET AI investor newsletter.`,
+    `Write a long-form, institutional-grade VIET AI investor research & operations newsletter (~750 to 950 words across 5 detailed sections).`,
     `Category: ${params.category}`,
     params.topic ? `Specific focus / angle: ${params.topic}` : "",
     params.category === "huge_investment"
       ? `Featured institutional allocation / mandate size: ${amtText}`
       : "",
     params.category === "withdrawals"
-      ? `Include clear member payout verification and Treasury settlement progress.`
+      ? `Include detailed member payout settlement verification, multi-rail crypto/wire execution, and Treasury liquidity progress.`
       : "",
-    `Tone: Authoritative, factual, clean Swiss wealth & quantitative AI dispatch. Avoid hype or slang. Output JSON matching schema.`,
+    `Structure: Return a crisp executive summary plus exactly 5 distinct numbered sections ("01. ...", "02. ...", etc.), where each section body has 2 rich, substantive paragraphs separated by \\n\\n.`,
+    `Tone: Authoritative Swiss private-wealth & quantitative AI desk prose. Zero hype or emojis. Output JSON matching schema.`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -157,7 +175,7 @@ async function generateNewsletterCopyWithGemini(params: {
     contents: prompt,
     config: {
       systemInstruction:
-        "You are the Chief Editorial Strategist at VIET AI, writing concise daily institutional dispatches.",
+        "You are the Chief Editorial Strategist at VIET AI, authoring long-form daily institutional dispatches.",
       responseMimeType: "application/json",
       responseSchema: {
         type: Type.OBJECT,
@@ -165,22 +183,41 @@ async function generateNewsletterCopyWithGemini(params: {
           headline: { type: Type.STRING },
           subtitle: { type: Type.STRING },
           summary: { type: Type.STRING },
-          body: { type: Type.STRING },
           highlightLabel: { type: Type.STRING },
           highlightValue: { type: Type.STRING },
+          sections: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                heading: { type: Type.STRING },
+                body: { type: Type.STRING },
+              },
+            },
+          },
         },
       },
     },
   });
   const parsed = JSON.parse((response.text ?? "{}").trim());
-  if (!parsed.headline || !parsed.body) {
+  const rawSections = Array.isArray(parsed.sections) ? parsed.sections : [];
+  const cleanSections: NewsletterSection[] = rawSections
+    .filter((s: any) => s?.heading && s?.body)
+    .map((s: any) => ({
+      heading: String(s.heading).trim(),
+      body: String(s.body).trim(),
+    }));
+
+  if (!parsed.headline || cleanSections.length === 0) {
     throw new Error("Gemini returned an incomplete newsletter draft.");
   }
+
   return {
     headline: String(parsed.headline),
     subtitle: String(parsed.subtitle ?? "VIET AI Institutional Dispatch"),
     summary: String(parsed.summary ?? ""),
-    body: String(parsed.body),
+    sections: cleanSections,
+    body: cleanSections.map((s) => `## ${s.heading}\n${s.body}`).join("\n\n"),
     highlightLabel: String(parsed.highlightLabel ?? "Featured Metric"),
     highlightValue: String(parsed.highlightValue ?? amtText),
   };
@@ -227,9 +264,11 @@ export const getNewslettersAdmin = createServerFn({ method: "POST" })
       const dayNum = Math.floor(Date.now() / 86_400_000);
       const chosenCat =
         cfg.defaultCategory || rotCats[dayNum % rotCats.length]!;
+      const mixedImages = pickMixedRandomImages(chosenCat, 3);
       const draftBase = buildBrandedNewsletterDraft({
         category: chosenCat,
         hugeAmount: cfg.autoHugeAmount,
+        images: mixedImages,
         autoDaily: true,
       });
       const item: NewsletterItem = {
@@ -281,14 +320,15 @@ export const composeNewsletterAdmin = createServerFn({ method: "POST" })
     z
       .object({
         category: categorySchema,
-        headline: z.string().max(180).optional(),
-        subtitle: z.string().max(220).optional(),
-        summary: z.string().max(600).optional(),
-        body: z.string().max(8000).optional(),
+        headline: z.string().max(220).optional(),
+        subtitle: z.string().max(260).optional(),
+        summary: z.string().max(1500).optional(),
+        body: z.string().max(24000).optional(),
+        sections: z.array(sectionSchema).max(10).optional(),
         highlightLabel: z.string().max(80).optional(),
         highlightValue: z.string().max(80).optional(),
         hugeAmount: z.number().min(0).max(1_000_000_000).optional(),
-        images: z.array(z.string().min(1).max(600)).min(1).max(8).optional(),
+        images: z.array(z.string().min(1).max(600)).min(1).max(12).optional(),
         topic: z.string().max(300).optional(),
         useAi: z.boolean().optional(),
         overrideAdminEmail: z.string().email().optional(),
@@ -309,16 +349,22 @@ export const composeNewsletterAdmin = createServerFn({ method: "POST" })
         })
       : null;
 
+    const mixedImages =
+      data.images && data.images.length > 0
+        ? data.images.slice(0, 3)
+        : pickMixedRandomImages(data.category, 3);
+
     const draftBase = buildBrandedNewsletterDraft({
       category: data.category,
       headline: data.headline?.trim() || aiCopy?.headline,
       subtitle: data.subtitle?.trim() || aiCopy?.subtitle,
       summary: data.summary?.trim() || aiCopy?.summary,
       body: data.body?.trim() || aiCopy?.body,
+      sections: data.sections ?? aiCopy?.sections,
       highlightLabel: data.highlightLabel?.trim() || aiCopy?.highlightLabel,
       highlightValue: data.highlightValue?.trim() || aiCopy?.highlightValue,
       hugeAmount: data.hugeAmount,
-      images: data.images,
+      images: mixedImages,
     });
 
     const item: NewsletterItem = {
@@ -358,13 +404,14 @@ export const updateNewsletterAdmin = createServerFn({ method: "POST" })
       .object({
         id: z.string().min(1),
         category: categorySchema.optional(),
-        headline: z.string().trim().min(1).max(180),
-        subtitle: z.string().trim().max(220).default(""),
-        summary: z.string().trim().max(600).default(""),
-        body: z.string().trim().min(1).max(8000),
+        headline: z.string().trim().min(1).max(220),
+        subtitle: z.string().trim().max(260).default(""),
+        summary: z.string().trim().max(1500).default(""),
+        body: z.string().trim().min(1).max(24000),
+        sections: z.array(sectionSchema).max(10).optional(),
         highlightLabel: z.string().trim().max(80).default(""),
         highlightValue: z.string().trim().max(80).default(""),
-        images: z.array(z.string().min(1).max(600)).min(1).max(8),
+        images: z.array(z.string().min(1).max(600)).min(1).max(12),
       })
       .parse(d),
   )
@@ -378,21 +425,25 @@ export const updateNewsletterAdmin = createServerFn({ method: "POST" })
       "newsletters",
       [],
     );
-    const next = (Array.isArray(existing) ? existing : []).map((n) =>
-      n.id === data.id
-        ? {
-            ...n,
-            ...(data.category ? { category: data.category } : {}),
-            headline: data.headline,
-            subtitle: data.subtitle,
-            summary: data.summary,
-            body: data.body,
-            highlightLabel: data.highlightLabel,
-            highlightValue: data.highlightValue,
-            images: data.images,
-          }
-        : n,
-    );
+    const next = (Array.isArray(existing) ? existing : []).map((n) => {
+      if (n.id !== data.id) return n;
+      const cat = data.category ?? n.category;
+      const updatedBase: NewsletterItem = {
+        ...n,
+        category: cat,
+        headline: data.headline,
+        subtitle: data.subtitle,
+        summary: data.summary,
+        body: data.body,
+        highlightLabel: data.highlightLabel,
+        highlightValue: data.highlightValue,
+        images: data.images.map(normalizeNewsletterImageUrl),
+      };
+      const sections = data.sections
+        ? attachMixedImagesToSections(data.sections, updatedBase.images, cat)
+        : parseNewsletterSections({ ...updatedBase, sections: undefined });
+      return { ...updatedBase, sections };
+    });
     await writeSetting(supabaseAdmin, "newsletters", next);
     return { ok: true };
   });

@@ -201,11 +201,12 @@ function SupportTab() {
           )}
           {m.reply && <div className="rounded-md bg-muted/50 p-2 text-sm"><span className="font-medium">Your reply:</span> {m.reply}</div>}
           <div className="flex flex-wrap items-end gap-2">
-            <div className="min-w-[220px] flex-1">
+            <div className="min-w-0 w-full sm:w-auto sm:min-w-[220px] sm:flex-1">
               <Label>Reply</Label>
               <Textarea rows={2} value={drafts[m.id] ?? ""} onChange={(e) => setDrafts({ ...drafts, [m.id]: e.target.value })} placeholder={`Reply to ${m.email}`} />
             </div>
             <Button
+              size="sm"
               onClick={() => {
                 const text = (drafts[m.id] ?? "").trim();
                 if (!text) { toast.error("Write a reply first"); return; }
@@ -218,7 +219,7 @@ function SupportTab() {
               Send reply
             </Button>
             {m.channel === "chat" && m.chatId && m.status !== "closed" && (
-              <Button variant="outline" onClick={() => { if (!window.confirm("Close this chat? The visitor's chat history will be cleared.")) return; closeChat(m.chatId!); toast.success("Chat closed"); }}>Close chat</Button>
+              <Button size="sm" variant="outline" onClick={() => { if (!window.confirm("Close this chat? The visitor's chat history will be cleared.")) return; closeChat(m.chatId!); toast.success("Chat closed"); }}>Close chat</Button>
             )}
             <Button variant="ghost" size="icon" className="text-destructive" onClick={() => { if (!window.confirm("Are you sure you want to delete this? This cannot be undone.")) return; remove(m.id); }} aria-label="Delete message"><Trash2 className="h-4 w-4" /></Button>
           </div>
@@ -236,11 +237,11 @@ function StatsRow() {
   const totalBalance = users.reduce((s, u) => s + (wallets[u.id]?.balance ?? 0), 0);
   const pending = txs.filter((t) => t.status === "pending").length;
   return (
-    <div className="grid gap-4 md:grid-cols-4">
-      <Card className="glass-card p-4"><div className="text-xs text-muted-foreground">Total Users</div><div className="mt-1 font-[Space_Grotesk] text-2xl font-bold">{users.length}</div></Card>
-      <Card className="glass-card p-4"><div className="text-xs text-muted-foreground">Assets Under Management</div><div className="mt-1 font-[Space_Grotesk] text-2xl font-bold gradient-text">{fmtUsd(totalBalance)}</div></Card>
-      <Card className="glass-card p-4"><div className="text-xs text-muted-foreground">Pending Transactions</div><div className="mt-1 font-[Space_Grotesk] text-2xl font-bold text-warning">{pending}</div></Card>
-      <Card className="glass-card p-4"><div className="text-xs text-muted-foreground">Total Transactions</div><div className="mt-1 font-[Space_Grotesk] text-2xl font-bold">{txs.length}</div></Card>
+    <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      <Card className="glass-card p-3.5 sm:p-4"><div className="text-xs text-muted-foreground">Total Users</div><div className="mt-1 font-[Space_Grotesk] text-xl font-bold sm:text-2xl">{users.length}</div></Card>
+      <Card className="glass-card p-3.5 sm:p-4"><div className="text-xs text-muted-foreground">Assets Under Management</div><div className="mt-1 break-words font-[Space_Grotesk] text-xl font-bold gradient-text sm:text-2xl">{fmtUsd(totalBalance)}</div></Card>
+      <Card className="glass-card p-3.5 sm:p-4"><div className="text-xs text-muted-foreground">Pending Transactions</div><div className="mt-1 font-[Space_Grotesk] text-xl font-bold text-warning sm:text-2xl">{pending}</div></Card>
+      <Card className="glass-card p-3.5 sm:p-4"><div className="text-xs text-muted-foreground">Total Transactions</div><div className="mt-1 font-[Space_Grotesk] text-xl font-bold sm:text-2xl">{txs.length}</div></Card>
     </div>
   );
 }
@@ -260,12 +261,36 @@ function ServiceStatusActions({
 }) {
   const pauseServiceItem = useStore((s) => s.pauseServiceItem);
   const disconnectServiceItem = useStore((s) => s.disconnectServiceItem);
+  const reconnectServiceItem = useStore((s) => s.reconnectServiceItem);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
 
   if (!active) {
     return (
-      <Badge variant="outline" className="text-muted-foreground">
-        Closed
-      </Badge>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Badge variant="outline" className="border-border/70 text-muted-foreground">
+          Disconnected
+        </Badge>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-7 border-primary/40 px-2 text-xs text-primary hover:bg-primary/10"
+          onClick={() => {
+            const res = reconnectServiceItem(kind, id);
+            if (!res.ok) {
+              toast.error(res.error ?? "Could not reconnect service");
+            } else {
+              toast.success(
+                res.debited && res.debited > 0
+                  ? `${label} reconnected (${fmtUsd(res.debited)} staked from balance)`
+                  : `${label} reconnected`,
+              );
+            }
+          }}
+        >
+          <Plug className="mr-1 h-3 w-3" /> Reconnect
+        </Button>
+      </div>
     );
   }
 
@@ -282,6 +307,7 @@ function ServiceStatusActions({
         {paused ? "Paused" : "Active"}
       </Badge>
       <Button
+        type="button"
         size="sm"
         variant="outline"
         className="h-7 px-2 text-xs"
@@ -300,18 +326,42 @@ function ServiceStatusActions({
           </>
         )}
       </Button>
-      <Button
-        size="sm"
-        variant="outline"
-        className="h-7 border-destructive/40 px-2 text-xs text-destructive hover:bg-destructive/10"
-        onClick={() => {
-          if (!window.confirm(`Disconnect ${label}? Any active capital and accumulated profits will be settled to the user's balance.`)) return;
-          disconnectServiceItem(kind, id);
-          toast.success(`${label} disconnected`);
-        }}
-      >
-        <Unplug className="mr-1 h-3 w-3" /> Disconnect
-      </Button>
+      {confirmDisconnect ? (
+        <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            size="sm"
+            variant="destructive"
+            className="h-7 px-2 text-xs"
+            onClick={() => {
+              disconnectServiceItem(kind, id);
+              setConfirmDisconnect(false);
+              toast.success(`${label} disconnected (can be reconnected anytime)`);
+            }}
+          >
+            Confirm
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-7 px-1.5 text-xs text-muted-foreground"
+            onClick={() => setConfirmDisconnect(false)}
+          >
+            Cancel
+          </Button>
+        </div>
+      ) : (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-7 border-destructive/40 px-2 text-xs text-destructive hover:bg-destructive/10"
+          onClick={() => setConfirmDisconnect(true)}
+        >
+          <Unplug className="mr-1 h-3 w-3" /> Disconnect
+        </Button>
+      )}
     </div>
   );
 }
@@ -988,9 +1038,9 @@ function UserMemberRow({
   return (
     <div className="space-y-3 rounded-lg border border-border/40 p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-[180px]">
+        <div className="min-w-0 w-full sm:w-auto sm:min-w-[180px]">
           <div className="font-medium">{u.fullName}</div>
-          <div className="text-xs text-muted-foreground">{u.email}</div>
+          <div className="break-all text-xs text-muted-foreground">{u.email}</div>
           <div className="mt-1 flex flex-wrap gap-1">
             <Badge variant="outline" className={u.role === "admin" ? "text-primary" : ""}>
               {u.role}
@@ -1239,7 +1289,7 @@ function DeletedUsersTab() {
         <div className="space-y-2">
           {rows.map((u) => (
             <div key={u.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/40 p-3 text-sm">
-              <div className="min-w-[180px]"><div className="font-medium">{u.fullName}</div><div className="text-xs text-muted-foreground">{u.email}</div><div className="text-xs text-muted-foreground">Deleted {new Date(u.deletedAt).toLocaleString()}</div></div>
+              <div className="min-w-0 w-full sm:w-auto sm:min-w-[180px]"><div className="font-medium">{u.fullName}</div><div className="break-all text-xs text-muted-foreground">{u.email}</div><div className="text-xs text-muted-foreground">Deleted {new Date(u.deletedAt).toLocaleString()}</div></div>
               <div><div className="text-xs text-muted-foreground">Trading balance</div><div className="font-semibold">{fmtUsd(u.balance)}</div></div>
               <div className="flex gap-2">
                 <Button size="sm" variant="outline" disabled={busy === u.id} onClick={() => act(u.id, "restore")}>Restore</Button>
@@ -1556,15 +1606,15 @@ function TxsTab() {
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <GenerateTxDialog />
         <Select value={userFilter} onValueChange={setUserFilter}>
-          <SelectTrigger className="h-9 w-[190px] text-xs"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="h-9 w-full text-xs sm:w-[190px]"><SelectValue /></SelectTrigger>
           <SelectContent><SelectItem value="all">All users</SelectItem>{users.map((u) => <SelectItem key={u.id} value={u.id}>{u.email}</SelectItem>)}</SelectContent>
         </Select>
         <Select value={typeFilter} onValueChange={setTypeFilter}>
-          <SelectTrigger className="h-9 w-[150px] text-xs"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="h-9 w-full text-xs sm:w-[150px]"><SelectValue /></SelectTrigger>
           <SelectContent><SelectItem value="all">All types</SelectItem>{types.map((t) => <SelectItem key={t} value={t} className="capitalize">{t}</SelectItem>)}</SelectContent>
         </Select>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="h-9 w-[140px] text-xs"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="h-9 w-full text-xs sm:w-[140px]"><SelectValue /></SelectTrigger>
           <SelectContent><SelectItem value="all">All statuses</SelectItem><SelectItem value="pending">Pending</SelectItem><SelectItem value="approved">Approved</SelectItem><SelectItem value="rejected">Rejected</SelectItem></SelectContent>
         </Select>
         <span className="ml-auto text-xs text-muted-foreground">{list.length} record{list.length === 1 ? "" : "s"}</span>
@@ -1573,7 +1623,7 @@ function TxsTab() {
         {list.length === 0 && <div className="py-8 text-center text-sm text-muted-foreground">No transactions</div>}
         {list.map((t) => { const u = users.find((x) => x.id === t.userId); return (
           <div key={t.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/40 p-3 text-sm">
-            <div className="min-w-[200px]">
+            <div className="min-w-0 w-full sm:w-auto sm:min-w-[200px]">
               <div className="font-medium capitalize">{t.type} · {fmtUsd(t.amount)}</div>
               <div className="text-xs text-muted-foreground">{u?.email} · {new Date(t.createdAt).toLocaleString()}</div>
               {t.source && <div className="text-xs text-muted-foreground">Source: {t.source}</div>}
@@ -1728,7 +1778,7 @@ function PlansTab() {
             const plan = plans.find((x) => x.id === iv.planId);
             return (
               <div key={iv.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/40 p-3 text-sm">
-                <div className="min-w-[200px]">
+                <div className="min-w-0 w-full sm:w-auto sm:min-w-[200px]">
                   <div className="font-medium">{u?.fullName ?? "User"} · {plan?.name ?? "Plan"}</div>
                   <div className="text-xs text-muted-foreground">{u?.email} · started {new Date(iv.startedAt).toLocaleDateString()}</div>
                 </div>
@@ -1793,7 +1843,7 @@ function BotsTabInner() {
               const b = bots.find((x) => x.id === a.botId);
               return (
                 <div key={a.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/40 p-3 text-sm">
-                  <div className="min-w-[200px]">
+                  <div className="min-w-0 w-full sm:w-auto sm:min-w-[200px]">
                     <div className="font-medium">{u?.fullName ?? "Member"} · {b?.name ?? a.botId}</div>
                     <div className="text-xs text-muted-foreground">{u?.email ?? a.userId} · started {new Date(a.activatedAt).toLocaleString()}</div>
                   </div>
@@ -1850,7 +1900,7 @@ function SignalsTab() {
               const sig = signals.find((x) => x.id === sub.signalId);
               return (
                 <div key={sub.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/40 p-3 text-sm">
-                  <div className="min-w-[200px]">
+                  <div className="min-w-0 w-full sm:w-auto sm:min-w-[200px]">
                     <div className="font-medium">{u?.fullName ?? "Member"} · {sig?.name ?? sub.signalId}</div>
                     <div className="text-xs text-muted-foreground">{u?.email ?? sub.userId} · {new Date(sub.startedAt).toLocaleString()}</div>
                   </div>
@@ -1917,7 +1967,7 @@ function TradersTab() {
               const pnl = p.currentValue - p.invested;
               return (
                 <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/40 p-3 text-sm">
-                  <div className="min-w-[200px]">
+                  <div className="min-w-0 w-full sm:w-auto sm:min-w-[200px]">
                     <div className="font-medium">{u?.fullName ?? "Member"} · {tr?.name ?? p.traderId}</div>
                     <div className="text-xs text-muted-foreground">{u?.email ?? p.userId} · {tr?.strategy ?? "Copy strategy"} · {new Date(p.startedAt).toLocaleString()}</div>
                   </div>
@@ -2277,7 +2327,7 @@ function MiningTab() {
             const daysActive = Math.max(1, Math.floor((Date.now() - new Date(c.startedAt).getTime()) / 86_400_000));
             return (
               <div key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/40 p-3 text-sm">
-                <div className="min-w-[220px]">
+                <div className="min-w-0 w-full sm:w-auto sm:min-w-[220px]">
                   <div className="flex flex-wrap items-center gap-1.5 font-medium">
                     <Badge variant="outline" className={p?.kind === "gold" ? "border-warning/40 text-warning" : "border-primary/40 text-primary"}>
                       {p?.kind === "gold" ? "GOLD" : "CRYPTO"}
@@ -2375,7 +2425,7 @@ function ReviewsTab() {
           {list.length === 0 && <div className="py-6 text-center text-sm text-muted-foreground">No reviews</div>}
           {list.map((r) => (
             <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/40 p-3 text-sm">
-              <div className="min-w-[240px] flex-1">
+              <div className="min-w-0 w-full sm:w-auto sm:min-w-[240px] sm:flex-1">
                 <div className="font-medium">{r.name} · {"★".repeat(r.rating)}<span className="opacity-30">{"★".repeat(5 - r.rating)}</span></div>
                 <div className="text-xs text-muted-foreground">{r.title ? `${r.title} — ` : ""}{r.body}</div>
               </div>
@@ -2713,7 +2763,7 @@ function PaymentsTab() {
           <div className="space-y-2">
             {settings.withdrawalMethods.map((wm) => (
               <div key={wm.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/40 p-3 text-sm">
-                <div className="min-w-[220px] flex-1">
+                <div className="min-w-0 w-full sm:w-auto sm:min-w-[220px] sm:flex-1">
                   <div className="font-medium">{wm.name}</div>
                   <div className="text-xs text-muted-foreground">{wm.fields.join(" · ")}</div>
                 </div>
@@ -2846,7 +2896,7 @@ function AddressRow({ d, onUpdate, onToggle, onRemove }: {
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/40 p-3 text-sm">
-      <div className="min-w-[240px] flex-1">
+      <div className="min-w-0 w-full sm:w-auto sm:min-w-[240px] sm:flex-1">
         <div className="font-medium">{d.coin} · {d.network}{d.label ? ` · ${d.label}` : ""}</div>
         <div className="break-all font-mono text-xs text-muted-foreground">{d.address}</div>
       </div>
@@ -2893,7 +2943,7 @@ function PaymentMethodRow({ pm, onSave, onDelete }: {
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/40 p-3 text-sm">
-      <div className="min-w-[220px] flex-1">
+      <div className="min-w-0 w-full sm:w-auto sm:min-w-[220px] sm:flex-1">
         <div className="font-medium">{pm.name}</div>
         <div className="text-xs text-muted-foreground">{pm.coin} · {pm.network} · min {fmtUsd(pm.minDeposit)}</div>
       </div>
@@ -2995,7 +3045,7 @@ function KycTab() {
             );
             return (
               <div key={e.user.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/40 p-3 text-sm">
-                <div className="min-w-[200px] flex-1">
+                <div className="min-w-0 w-full sm:w-auto sm:min-w-[200px] sm:flex-1">
                   <div className="font-medium">{fullName || e.user.fullName}</div>
                   <div className="break-all font-mono text-xs text-muted-foreground">{e.user.email}</div>
                   {s?.submittedAt && <div className="text-xs text-muted-foreground">Submitted {new Date(s.submittedAt).toLocaleString()}</div>}
@@ -3155,11 +3205,11 @@ function SpinTab() {
             const u = userMap[w.userId];
             return (
               <div key={w.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/40 p-3 text-sm">
-                <div className="min-w-[240px] flex-1">
+                <div className="min-w-0 w-full sm:w-auto sm:min-w-[240px] sm:flex-1">
                   <div className="font-medium">{u?.fullName ?? "Unknown"}</div>
-                  <div className="font-mono text-xs text-muted-foreground">{u?.email ?? ""} · {u?.phone ?? "no phone"}</div>
+                  <div className="break-all font-mono text-xs text-muted-foreground">{u?.email ?? ""} · {u?.phone ?? "no phone"}</div>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                   <Badge>{w.kind}</Badge>
                   <span className="font-semibold">{w.prizeLabel}</span>
                   <Badge variant={w.claimed ? "default" : "outline"} className={w.claimed ? "bg-success/20 text-success" : ""}>{w.claimed ? "claimed" : "unclaimed"}</Badge>
@@ -3227,7 +3277,7 @@ function LoansTab() {
             const u = userMap[l.userId];
             return (
               <div key={l.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/40 p-3 text-sm">
-                <div className="min-w-[240px] flex-1">
+                <div className="min-w-0 w-full sm:w-auto sm:min-w-[240px] sm:flex-1">
                   <div className="font-medium">{u?.fullName ?? "Unknown"}</div>
                   <div className="font-mono text-xs text-muted-foreground">{u?.email ?? ""} · {u?.phone ?? "no phone"}</div>
                   <div className="text-xs text-muted-foreground">${l.amount.toLocaleString()} · {l.days} days · repay ${l.repayAmount.toFixed(2)} · {l.feeDeferred ? "fee paid later" : l.feePaid ? "fee paid" : "fee unpaid"}</div>

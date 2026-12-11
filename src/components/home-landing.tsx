@@ -192,7 +192,7 @@ export function HomeLanding() {
   const wrap = "mx-auto max-w-7xl px-4 md:px-8";
 
   return (
-    <div ref={rootRef} className="home-page min-h-screen overflow-x-hidden">
+    <div ref={rootRef} className="home-page min-h-screen overflow-x-clip">
       <nav className="sticky top-0 z-40 border-b border-border/40 bg-background/70 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 md:px-8">
           <Logo />
@@ -240,11 +240,11 @@ export function HomeLanding() {
             <p className="rise mt-4 max-w-xl text-sm leading-relaxed text-muted-foreground/90" style={{ animationDelay: "520ms" }}>
               From global equities and financial market research to AI-powered trading technology and portfolio insights, VietAi provides a modern environment for exploring today's financial markets.
             </p>
-            <div className="rise mt-9 flex flex-wrap gap-3" style={{ animationDelay: "650ms" }}>
-              <Button asChild size="lg" className="btn-shine gradient-primary h-12 px-7 text-primary-foreground">
+            <div className="rise mt-8 flex flex-wrap gap-3" style={{ animationDelay: "650ms" }}>
+              <Button asChild size="lg" className="btn-shine gradient-primary min-h-10 w-full px-5 text-primary-foreground sm:h-11 sm:w-auto sm:px-6">
                 <Link to="/auth" search={{ mode: "register" }}>Start Trading <ArrowRight className="ml-2 h-4 w-4" /></Link>
               </Button>
-              <Button asChild size="lg" variant="outline" className="h-12 border-border/70 bg-background/40 px-7 backdrop-blur transition hover:-translate-y-0.5"><Link to="/auth">Sign in</Link></Button>
+              <Button asChild size="lg" variant="outline" className="min-h-10 w-full border-border/70 bg-background/40 px-5 backdrop-blur transition hover:-translate-y-0.5 sm:h-11 sm:w-auto sm:px-6"><Link to="/auth">Sign in</Link></Button>
             </div>
           </div>
           <div className="rise" style={{ animationDelay: "500ms" }}><DemoDashboard /></div>
@@ -503,13 +503,13 @@ export function HomeLanding() {
         </div>
         <p className="mt-8 text-xs leading-relaxed text-muted-foreground">Trading and digital-asset investments can result in loss of capital. Historical results, illustrations and member reviews are not guarantees of future performance.</p>
       </section>
-      <section className={`${wrap} py-24`}>
-        <div className="reveal relative isolate overflow-hidden rounded-3xl border border-border/60 p-10 text-center md:p-16">
+      <section className={`${wrap} py-16 md:py-24`}>
+        <div className="reveal relative isolate overflow-hidden rounded-3xl border border-border/60 p-6 text-center sm:p-10 md:p-16">
           <img src={nycImg} alt="" width={1920} height={1088} loading="lazy" className="absolute inset-0 -z-10 h-full w-full object-cover opacity-40" />
           <div className="absolute inset-0 -z-10 bg-gradient-to-br from-background/95 via-background/80 to-primary/30" />
           <h2 className="h-display text-3xl font-bold md:text-5xl">Explore Global Markets With <span className="gradient-text">VietAi</span></h2>
           <p className="mx-auto mt-5 max-w-2xl leading-relaxed text-muted-foreground md:text-lg">Discover modern investment technology, financial market information, and intelligent tools designed to support a more informed approach to financial markets.</p>
-          <Button asChild size="lg" className="btn-shine mt-8 h-12 gradient-primary px-8 text-primary-foreground">
+          <Button asChild size="lg" className="btn-shine mt-8 min-h-10 w-full gradient-primary px-6 text-primary-foreground sm:h-11 sm:w-auto">
             <Link to="/auth" search={{ mode: "register" }}>Create Free Account <ArrowRight className="ml-2 h-4 w-4" /></Link>
           </Button>
         </div>

@@ -51,7 +51,10 @@ export function LiveChat() {
   useEffect(() => { setState(load() ?? fresh()); setReady(true); }, []);
   useEffect(() => { if (ready) localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }, [state, ready]);
   useEffect(() => {
-    void supabase.auth.getSession().then(({ data }) => setSignedIn(!!data.session));
+    void Promise.resolve()
+      .then(() => supabase.auth.getSession())
+      .then(({ data }) => setSignedIn(!!data?.session))
+      .catch(() => setSignedIn(false));
   }, [user?.id]);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [state.msgs, open, minimized]);
 

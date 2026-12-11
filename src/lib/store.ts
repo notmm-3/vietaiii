@@ -822,6 +822,7 @@ type AppState = {
   canAccessService: (service: ServiceAccessKey, userId?: string) => { allowed: boolean; reason: string };
   pauseServiceItem: (kind: "bot" | "copy" | "mining" | "investment" | "signal", id: string, paused: boolean) => void;
   disconnectServiceItem: (kind: "bot" | "copy" | "mining" | "investment" | "signal", id: string) => void;
+  reconnectServiceItem: (kind: "bot" | "copy" | "mining" | "investment" | "signal", id: string) => { ok: boolean; error?: string; debited?: number };
 
   // support inbox
   sendSupportMessage: (data: { subject: string; body: string; name?: string; email?: string; channel?: "ticket" | "chat"; aiReply?: string; chatId?: string }) => { ok: boolean; error?: string };
@@ -2682,6 +2683,117 @@ export const useStore = create<AppState>()(
         if (!item || !item.active) return;
         set({ signalSubs: s.signalSubs.map((x) => (x.id === id ? { ...x, active: false, paused: false } : x)) });
         cloudMirror.manageServiceConnection?.({ action: "disconnect", userId: item.userId, kind: "signal", refId: item.signalId, startedAt: item.startedAt });
+      },
+      reconnectServiceItem: (kind, id) => {
+        const s = get();
+        if (kind === "bot") {
+          const item = s.botActivations.find((x) => x.id === id);
+          if (!item) return { ok: false, error: "Service record not found" };
+          if (item.active) return { ok: false, error: "Service is already active" };
+          const w = s.wallets[item.userId] ?? emptyWallet();
+          const debited = w.balance >= item.invested ? item.invested : 0;
+          const nw = debited > 0 ? { ...w, balance: w.balance - debited } : w;
+          set({
+            wallets: debited > 0 ? { ...s.wallets, [item.userId]: nw } : s.wallets,
+            botActivations: s.botActivations.map((x) =>
+              x.id === id ? { ...x, active: true, paused: false, earnings: 0 } : x,
+            ),
+          });
+          if (debited > 0) cloudMirror.adminWrite?.(item.userId, nw, []);
+          cloudMirror.manageServiceConnection?.({
+            action: "reconnect",
+            userId: item.userId,
+            kind: "bot",
+            refId: item.botId,
+            startedAt: item.activatedAt,
+          });
+          return { ok: true, debited };
+        }
+        if (kind === "copy") {
+          const item = s.copyPositions.find((x) => x.id === id);
+          if (!item) return { ok: false, error: "Service record not found" };
+          if (item.active) return { ok: false, error: "Service is already active" };
+          const w = s.wallets[item.userId] ?? emptyWallet();
+          const debited = w.balance >= item.invested ? item.invested : 0;
+          const nw = debited > 0 ? { ...w, balance: w.balance - debited } : w;
+          set({
+            wallets: debited > 0 ? { ...s.wallets, [item.userId]: nw } : s.wallets,
+            copyPositions: s.copyPositions.map((x) =>
+              x.id === id ? { ...x, active: true, paused: false, currentValue: x.invested } : x,
+            ),
+          });
+          if (debited > 0) cloudMirror.adminWrite?.(item.userId, nw, []);
+          cloudMirror.manageServiceConnection?.({
+            action: "reconnect",
+            userId: item.userId,
+            kind: "copy",
+            refId: item.traderId,
+            startedAt: item.startedAt,
+          });
+          return { ok: true, debited };
+        }
+        if (kind === "mining") {
+          const item = s.miningContracts.find((x) => x.id === id);
+          if (!item) return { ok: false, error: "Service record not found" };
+          if (item.active) return { ok: false, error: "Service is already active" };
+          const w = s.wallets[item.userId] ?? emptyWallet();
+          const debited = w.balance >= item.invested ? item.invested : 0;
+          const nw = debited > 0 ? { ...w, balance: w.balance - debited } : w;
+          set({
+            wallets: debited > 0 ? { ...s.wallets, [item.userId]: nw } : s.wallets,
+            miningContracts: s.miningContracts.map((x) =>
+              x.id === id ? { ...x, active: true, paused: false, mined: 0 } : x,
+            ),
+          });
+          if (debited > 0) cloudMirror.adminWrite?.(item.userId, nw, []);
+          cloudMirror.manageServiceConnection?.({
+            action: "reconnect",
+            userId: item.userId,
+            kind: "mining",
+            refId: item.planId,
+            startedAt: item.startedAt,
+          });
+          return { ok: true, debited };
+        }
+        if (kind === "investment") {
+          const item = s.investments.find((x) => x.id === id);
+          if (!item) return { ok: false, error: "Service record not found" };
+          if (item.active) return { ok: false, error: "Service is already active" };
+          const w = s.wallets[item.userId] ?? emptyWallet();
+          const debited = w.balance >= item.amount ? item.amount : 0;
+          const nw = debited > 0 ? { ...w, balance: w.balance - debited } : w;
+          set({
+            wallets: debited > 0 ? { ...s.wallets, [item.userId]: nw } : s.wallets,
+            investments: s.investments.map((x) =>
+              x.id === id ? { ...x, active: true, paused: false, earnings: 0 } : x,
+            ),
+          });
+          if (debited > 0) cloudMirror.adminWrite?.(item.userId, nw, []);
+          cloudMirror.manageServiceConnection?.({
+            action: "reconnect",
+            userId: item.userId,
+            kind: "investment",
+            refId: item.planId,
+            startedAt: item.startedAt,
+          });
+          return { ok: true, debited };
+        }
+        const item = s.signalSubs.find((x) => x.id === id);
+        if (!item) return { ok: false, error: "Service record not found" };
+        if (item.active) return { ok: false, error: "Service is already active" };
+        set({
+          signalSubs: s.signalSubs.map((x) =>
+            x.id === id ? { ...x, active: true, paused: false } : x,
+          ),
+        });
+        cloudMirror.manageServiceConnection?.({
+          action: "reconnect",
+          userId: item.userId,
+          kind: "signal",
+          refId: item.signalId,
+          startedAt: item.startedAt,
+        });
+        return { ok: true, debited: 0 };
       },
 
       sendSupportMessage: ({ subject, body, name, email, channel, aiReply, chatId }) => {

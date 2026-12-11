@@ -58,9 +58,15 @@ export async function enforceBrowserSession(): Promise<void> {
   }
   if (sessionStorage.getItem(FLAG)) return;
 
-  const { data } = await supabase.auth.getSession();
+  let session: unknown = null;
+  try {
+    const { data } = await supabase.auth.getSession();
+    session = data?.session ?? null;
+  } catch {
+    session = null;
+  }
   const hasLocal = !!getLocalSession();
-  if (!data.session && !hasLocal) return;
+  if (!session && !hasLocal) return;
 
   const alive = await new Promise<boolean>((resolve) => {
     if (!bc) return resolve(false);
@@ -75,6 +81,6 @@ export async function enforceBrowserSession(): Promise<void> {
   if (alive) markSessionAlive();
   else {
     clearLocalSession();
-    if (data.session) await supabase.auth.signOut();
+    if (session) await supabase.auth.signOut().catch(() => {});
   }
 }

@@ -14,13 +14,22 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   NEWSLETTER_ASSET_LIBRARY,
   NEWSLETTER_CATEGORY_META,
   buildBrandedNewsletterDraft,
+  normalizeNewsletterImageUrl,
+  pickMixedRandomImages,
   type NewsletterCategory,
   type NewsletterDailyConfig,
   type NewsletterItem,
 } from "@/lib/newsletter-assets";
+import { renderNewsletterInboxEmail } from "@/lib/newsletter-email-preview";
 import {
   approveAdminNewsletter,
   composeAdminNewsletter,
@@ -37,9 +46,12 @@ import {
   Eye,
   ImagePlus,
   Mail,
+  Monitor,
   Newspaper,
   Pencil,
   Send,
+  Shuffle,
+  Smartphone,
   Sparkles,
   Trash2,
 } from "lucide-react";
@@ -66,16 +78,60 @@ export function NewslettersTab() {
   const [body, setBody] = useState("");
   const [highlightLabel, setHighlightLabel] = useState("");
   const [highlightValue, setHighlightValue] = useState("");
-  const [selectedImages, setSelectedImages] = useState<string[]>(
-    NEWSLETTER_CATEGORY_META.ai_systems.defaultImages,
+  const [selectedImages, setSelectedImages] = useState<string[]>(() =>
+    pickMixedRandomImages("ai_systems", 3),
   );
   const [customImgUrl, setCustomImgUrl] = useState("");
 
   // Edit & preview state
   const [previewItems, setPreviewItems] = useState<NewsletterItem[]>([]);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [emailPreviewItem, setEmailPreviewItem] = useState<NewsletterItem | null>(null);
+  const [emailPreviewApprovalMode, setEmailPreviewApprovalMode] = useState(false);
+  const [emailPreviewDevice, setEmailPreviewDevice] = useState<"desktop" | "mobile">("desktop");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<NewsletterItem | null>(null);
+
+  const buildComposerDraftItem = (): NewsletterItem => {
+    const mixedForIssue =
+      selectedImages.length > 0
+        ? selectedImages.map(normalizeNewsletterImageUrl).slice(0, 3)
+        : pickMixedRandomImages(category, 3);
+    const fallback = buildBrandedNewsletterDraft({
+      category,
+      headline: topic.trim()
+        ? `${NEWSLETTER_CATEGORY_META[category].shortLabel}: ${topic.trim()}`
+        : undefined,
+      hugeAmount,
+      images: mixedForIssue,
+    });
+    return {
+      id: "composer-preview",
+      category,
+      headline: headline.trim() || fallback.headline,
+      subtitle: subtitle.trim() || fallback.subtitle,
+      summary: summary.trim() || fallback.summary,
+      body: body.trim() || fallback.body,
+      highlightLabel: highlightLabel.trim() || fallback.highlightLabel,
+      highlightValue: highlightValue.trim() || fallback.highlightValue,
+      images: mixedForIssue,
+      readTime: "6 min read",
+      status: "pending_approval",
+      createdAt: new Date().toISOString(),
+      emailedTo: adminEmail || undefined,
+    };
+  };
+
+  const openInboxEmailPreview = (item: NewsletterItem, approvalMode = false) => {
+    setEmailPreviewItem(item);
+    setEmailPreviewApprovalMode(approvalMode);
+  };
+
+  const renderedInboxEmail = emailPreviewItem
+    ? renderNewsletterInboxEmail(emailPreviewItem, {
+        approvalMode: emailPreviewApprovalMode,
+      })
+    : null;
 
   const refresh = async () => {
     setLoading(true);
@@ -103,12 +159,12 @@ export function NewslettersTab() {
 
   const applyCategoryPreset = (cat: NewsletterCategory) => {
     setCategory(cat);
-    const meta = NEWSLETTER_CATEGORY_META[cat];
-    setSelectedImages(meta.defaultImages);
+    const mixed = pickMixedRandomImages(cat, 3);
+    setSelectedImages(mixed);
     const built = buildBrandedNewsletterDraft({
       category: cat,
       hugeAmount,
-      images: meta.defaultImages,
+      images: mixed,
     });
     setHeadline(built.headline);
     setSubtitle(built.subtitle);
@@ -123,13 +179,17 @@ export function NewslettersTab() {
       if (prev.includes(url)) {
         return prev.length > 1 ? prev.filter((x) => x !== url) : prev;
       }
-      return [...prev, url].slice(0, 8);
+      return prev.length >= 3 ? [...prev.slice(1), url] : [...prev, url];
     });
   };
 
   const handleCompose = async (useAi: boolean) => {
     setComposing(true);
     try {
+      const mixedForIssue =
+        selectedImages.length > 0
+          ? selectedImages.slice(0, 3)
+          : pickMixedRandomImages(category, 3);
       const res = await composeAdminNewsletter({
         category,
         headline: headline.trim() || undefined,
@@ -139,7 +199,7 @@ export function NewslettersTab() {
         highlightLabel: highlightLabel.trim() || undefined,
         highlightValue: highlightValue.trim() || undefined,
         hugeAmount,
-        images: selectedImages,
+        images: mixedForIssue,
         topic: topic.trim() || undefined,
         useAi,
         overrideAdminEmail: adminEmail || undefined,
@@ -147,10 +207,11 @@ export function NewslettersTab() {
       setItems((prev) => [res.item, ...prev]);
       toast.success(
         res.emailedTo
-          ? `Draft saved for approval & copy sent to ${res.emailedTo}`
+          ? `Executive dispatch saved & emailed to ${res.emailedTo}`
           : "Newsletter draft created & awaiting admin approval",
       );
       setTopic("");
+      setSelectedImages(pickMixedRandomImages(category, 3));
     } catch (e) {
       toast.error(
         e instanceof Error ? e.message : "Could not compose newsletter",
@@ -221,7 +282,7 @@ export function NewslettersTab() {
   return (
     <div className="space-y-6">
       {/* Daily Auto-Compose & Admin Preview Email Settings */}
-      <Card className="glass-card space-y-4 p-6">
+      <Card className="glass-card space-y-4 p-4 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 font-[Space_Grotesk] text-base font-semibold">
@@ -310,7 +371,7 @@ export function NewslettersTab() {
       </Card>
 
       {/* Branded Multi-Image Newsletter Composer */}
-      <Card className="glass-card space-y-5 p-6">
+      <Card className="glass-card space-y-5 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 font-[Space_Grotesk] text-lg font-bold">
@@ -429,12 +490,17 @@ export function NewslettersTab() {
         </div>
 
         <div>
-          <Label className="text-xs">Newsletter Body</Label>
+          <Label className="text-xs">
+            Long-Form Newsletter Sections &amp; Body{" "}
+            <span className="font-normal text-muted-foreground">
+              (use ## Heading to split inline images automatically, or leave blank for 5-section auto dispatch)
+            </span>
+          </Label>
           <Textarea
-            rows={4}
+            rows={8}
             value={body}
             onChange={(e) => setBody(e.target.value)}
-            placeholder="Full multi-paragraph newsletter message (leave blank to auto-compose)..."
+            placeholder="Full multi-section institutional newsletter copy (leave blank to auto-compose 5 rich sections with mixed imagery)..."
           />
         </div>
 
@@ -442,14 +508,27 @@ export function NewslettersTab() {
         <div className="space-y-3 rounded-xl border border-border/60 bg-background/40 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Attached Editorial Images ({selectedImages.length} selected)
+              Editorial Visuals ({selectedImages.length}/3 selected · 1 compact cover + up to 2 inline figures)
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const next = pickMixedRandomImages(category, 3);
+                  setSelectedImages(next);
+                  toast.success("Selected 3 balanced editorial images");
+                }}
+              >
+                <Shuffle className="mr-1.5 h-3.5 w-3.5 text-primary" />
+                Shuffle 3 Editorial Images
+              </Button>
               <Input
                 value={customImgUrl}
                 onChange={(e) => setCustomImgUrl(e.target.value)}
                 placeholder="Paste extra image URL (https://...)"
-                className="h-8 w-60 text-xs"
+                className="h-8 w-full text-xs sm:w-56"
               />
               <Button
                 type="button"
@@ -459,7 +538,7 @@ export function NewslettersTab() {
                   const u = customImgUrl.trim();
                   if (!u) return;
                   setSelectedImages((prev) =>
-                    Array.from(new Set([...prev, u])).slice(0, 8),
+                    Array.from(new Set([...prev, u])).slice(-3),
                   );
                   setCustomImgUrl("");
                 }}
@@ -469,9 +548,11 @@ export function NewslettersTab() {
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
             {NEWSLETTER_ASSET_LIBRARY.map((asset) => {
-              const checked = selectedImages.includes(asset.url);
+              const checked = selectedImages.some(
+                (u) => normalizeNewsletterImageUrl(u) === asset.url,
+              );
               return (
                 <button
                   key={asset.url}
@@ -480,15 +561,16 @@ export function NewslettersTab() {
                   className={`group relative overflow-hidden rounded-lg border text-left transition ${
                     checked
                       ? "border-primary ring-2 ring-primary/30"
-                      : "border-border/60 opacity-65 hover:opacity-100"
+                      : "border-border/60 opacity-70 hover:opacity-100"
                   }`}
                 >
                   <img
                     src={asset.url}
                     alt={asset.label}
+                    referrerPolicy="no-referrer"
                     className="aspect-[16/10] w-full object-cover"
                   />
-                  <div className="p-1.5 text-[11px] leading-tight text-muted-foreground">
+                  <div className="truncate p-1 text-[10px] leading-tight text-muted-foreground">
                     {asset.label}
                   </div>
                 </button>
@@ -497,7 +579,7 @@ export function NewslettersTab() {
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2.5">
+        <div className="flex flex-wrap gap-2">
           <Button
             type="button"
             disabled={composing}
@@ -518,11 +600,30 @@ export function NewslettersTab() {
             <Sparkles className="mr-1.5 h-4 w-4 text-primary" />
             AI-Draft &amp; Email Preview
           </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => openInboxEmailPreview(buildComposerDraftItem(), false)}
+          >
+            <Mail className="mr-1.5 h-4 w-4 text-primary" />
+            Preview Exact Inbox Email
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              setPreviewItems([buildComposerDraftItem()]);
+              setPreviewOpen(true);
+            }}
+          >
+            <Eye className="mr-1.5 h-4 w-4" />
+            Full-Screen Reader
+          </Button>
         </div>
       </Card>
 
       {/* Pending Admin Approval Queue */}
-      <Card className="glass-card space-y-4 p-6">
+      <Card className="glass-card space-y-4 p-4 sm:p-6">
         <div className="flex items-center justify-between">
           <div>
             <div className="font-[Space_Grotesk] text-base font-semibold">
@@ -633,7 +734,15 @@ export function NewslettersTab() {
                         )}
                       </div>
 
-                      <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openInboxEmailPreview(item, false)}
+                        >
+                          <Mail className="mr-1.5 h-3.5 w-3.5 text-primary" />
+                          Inbox Email
+                        </Button>
                         <Button
                           size="sm"
                           variant="outline"
@@ -643,7 +752,7 @@ export function NewslettersTab() {
                           }}
                         >
                           <Eye className="mr-1.5 h-3.5 w-3.5" />
-                          Full-Screen Preview
+                          Full-Screen
                         </Button>
                         <Button
                           size="sm"
@@ -662,7 +771,7 @@ export function NewslettersTab() {
                           onClick={() => void handleApprove(item.id)}
                         >
                           <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
-                          Approve &amp; Share to Users
+                          Approve &amp; Share
                         </Button>
                         <Button
                           size="sm"
@@ -678,14 +787,18 @@ export function NewslettersTab() {
 
                     {item.images.length > 0 && (
                       <div className="flex gap-2 overflow-x-auto pb-1">
-                        {item.images.map((src, i) => (
-                          <img
-                            key={`${src}-${i}`}
-                            src={src}
-                            alt=""
-                            className="h-14 w-24 shrink-0 rounded-md border border-border/50 object-cover"
-                          />
-                        ))}
+                        {item.images.map((src, i) => {
+                          const normalizedSrc = normalizeNewsletterImageUrl(src);
+                          return (
+                            <img
+                              key={`${normalizedSrc}-${i}`}
+                              src={normalizedSrc}
+                              alt=""
+                              referrerPolicy="no-referrer"
+                              className="h-14 w-24 shrink-0 rounded-md border border-border/50 object-cover"
+                            />
+                          );
+                        })}
                       </div>
                     )}
                   </>
@@ -697,7 +810,7 @@ export function NewslettersTab() {
       </Card>
 
       {/* Published History */}
-      <Card className="glass-card space-y-4 p-6">
+      <Card className="glass-card space-y-4 p-4 sm:p-6">
         <div className="font-[Space_Grotesk] text-base font-semibold">
           Approved &amp; Shared Dispatches ({publishedItems.length})
         </div>
@@ -713,7 +826,7 @@ export function NewslettersTab() {
                 className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/50 p-3 text-sm"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Badge className="bg-success/15 text-success">
                       Published
                     </Badge>
@@ -726,7 +839,14 @@ export function NewslettersTab() {
                     {item.headline}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => openInboxEmailPreview(item, false)}
+                  >
+                    <Mail className="mr-1.5 h-3.5 w-3.5 text-primary" /> Inbox Email
+                  </Button>
                   <Button
                     size="sm"
                     variant="outline"
@@ -735,7 +855,7 @@ export function NewslettersTab() {
                       setPreviewOpen(true);
                     }}
                   >
-                    <Eye className="mr-1.5 h-3.5 w-3.5" /> View Full-Screen
+                    <Eye className="mr-1.5 h-3.5 w-3.5" /> Full-Screen
                   </Button>
                   <Button
                     size="sm"
@@ -751,6 +871,145 @@ export function NewslettersTab() {
           </div>
         )}
       </Card>
+
+      {/* Exact Inbox Email Preview Modal */}
+      <Dialog
+        open={Boolean(emailPreviewItem)}
+        onOpenChange={(v) => {
+          if (!v) setEmailPreviewItem(null);
+        }}
+      >
+        <DialogContent className="flex max-h-[92dvh] w-[calc(100%-1rem)] max-w-4xl flex-col gap-3 overflow-hidden p-3 sm:p-5">
+          <DialogHeader className="space-y-2 pr-6 text-left">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <DialogTitle className="flex items-center gap-2 text-base font-semibold">
+                <Mail className="h-4 w-4 text-primary" />
+                Exact User Inbox Email Preview
+              </DialogTitle>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={!emailPreviewApprovalMode ? "default" : "outline"}
+                  onClick={() => setEmailPreviewApprovalMode(false)}
+                >
+                  Member Inbox
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={emailPreviewApprovalMode ? "default" : "outline"}
+                  onClick={() => setEmailPreviewApprovalMode(true)}
+                >
+                  Admin Review Copy
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={emailPreviewDevice === "desktop" ? "secondary" : "ghost"}
+                  onClick={() => setEmailPreviewDevice("desktop")}
+                  aria-label="Desktop email preview width"
+                >
+                  <Monitor className="mr-1 h-3.5 w-3.5" />
+                  Desktop
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={emailPreviewDevice === "mobile" ? "secondary" : "ghost"}
+                  onClick={() => setEmailPreviewDevice("mobile")}
+                  aria-label="Mobile email preview width"
+                >
+                  <Smartphone className="mr-1 h-3.5 w-3.5" />
+                  Mobile
+                </Button>
+              </div>
+            </div>
+          </DialogHeader>
+
+          {renderedInboxEmail && emailPreviewItem && (
+            <>
+              {/* Realistic email envelope header */}
+              <div className="rounded-lg border border-border/70 bg-muted/40 p-3 text-xs space-y-1">
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="font-semibold text-muted-foreground">From:</span>
+                  <span className="truncate font-mono text-foreground">
+                    VIET AI Research Desk &lt;dispatch@vietai.dev&gt;
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="font-semibold text-muted-foreground">To:</span>
+                  <span className="truncate font-mono text-foreground">
+                    {emailPreviewApprovalMode
+                      ? adminEmail || "admin@vietai.dev"
+                      : "All Active Member Inboxes"}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="font-semibold text-muted-foreground">Subject:</span>
+                  <span className="font-medium text-foreground">
+                    {renderedInboxEmail.subject}
+                  </span>
+                </div>
+              </div>
+
+              {/* Exact HTML email client viewport */}
+              <div className="flex-1 overflow-auto rounded-xl border border-border/70 bg-slate-200/80 p-2 sm:p-4">
+                <div
+                  className={`mx-auto transition-all duration-200 ${
+                    emailPreviewDevice === "mobile" ? "max-w-[375px]" : "max-w-[680px]"
+                  }`}
+                >
+                  <iframe
+                    title="Exact Newsletter Inbox Email Preview"
+                    sandbox="allow-same-origin"
+                    srcDoc={renderedInboxEmail.html}
+                    className="h-[58dvh] w-full rounded-lg border border-slate-300 bg-white shadow-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span className="text-[11px] text-muted-foreground">
+                  Rendered directly from the shared dispatch template sent to inboxes.
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const target = emailPreviewItem;
+                      setEmailPreviewItem(null);
+                      setPreviewItems([target]);
+                      setPreviewOpen(true);
+                    }}
+                  >
+                    <Eye className="mr-1.5 h-3.5 w-3.5" />
+                    Full-Screen Reader
+                  </Button>
+                  {emailPreviewItem.status === "pending_approval" &&
+                    emailPreviewItem.id !== "composer-preview" && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="gradient-primary text-primary-foreground"
+                        onClick={() => {
+                          const targetId = emailPreviewItem.id;
+                          setEmailPreviewItem(null);
+                          void handleApprove(targetId);
+                        }}
+                      >
+                        <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                        Approve &amp; Share
+                      </Button>
+                    )}
+                </div>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <NewsletterFullscreenModal
         open={previewOpen}

@@ -91,10 +91,10 @@ function Page() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="glass-card relative overflow-hidden p-6 lg:col-span-2">
+        <Card className="glass-card relative overflow-hidden p-4 sm:p-6 lg:col-span-2">
           <div className="pointer-events-none absolute -right-20 -top-20 h-56 w-56 rounded-full bg-primary/20 blur-3xl" />
           <div className="relative flex flex-col items-center">
-            <div className="relative h-[280px] w-[280px] md:h-[360px] md:w-[360px]">
+            <div className="relative h-[min(76vw,300px)] w-[min(76vw,300px)] sm:h-[320px] sm:w-[320px] md:h-[360px] md:w-[360px]">
               <div className="absolute left-1/2 top-[-6px] z-20 -translate-x-1/2">
                 <div className="h-0 w-0 border-l-[12px] border-r-[12px] border-t-[22px] border-l-transparent border-r-transparent border-t-primary drop-shadow" />
               </div>
@@ -120,12 +120,11 @@ function Page() {
             </div>
 
             <Button
-              size="lg"
-              className="mt-10 h-12 px-10 gradient-primary text-primary-foreground"
+              className="mt-6 h-10 px-6 gradient-primary text-primary-foreground"
               onClick={handleSpin}
               disabled={spinning || prizes.length === 0 || left <= 0}
             >
-              <TicketPercent className="mr-2 h-5 w-5" />
+              <TicketPercent className="mr-2 h-4 w-4" />
               {spinning ? "Spinning…" : left <= 0 ? "No spins left today" : "SPIN NOW"}
             </Button>
           </div>

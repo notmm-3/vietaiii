@@ -53,7 +53,7 @@ export function TopBar() {
                 </span>
               )}
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-80">
+          <DropdownMenuContent align="end" className="w-[min(20rem,calc(100vw-1.5rem))]">
             <DropdownMenuLabel>Notifications</DropdownMenuLabel>
             <DropdownMenuSeparator />
             {userNotifs.length === 0 && <div className="p-4 text-center text-sm text-muted-foreground">No notifications</div>}
@@ -71,14 +71,14 @@ export function TopBar() {
         <DropdownMenu>
           <DropdownMenuTrigger aria-label="Profile menu" className="inline-flex h-9 shrink-0 items-center justify-center gap-1 rounded-md px-1 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring sm:gap-2 sm:px-2">
               <Avatar className="h-8 w-8"><AvatarFallback className="gradient-primary text-primary-foreground text-xs font-bold">{user?.fullName.split(" ").map((x) => x[0]).join("").slice(0, 2)}</AvatarFallback></Avatar>
-              <div className="hidden text-left md:block">
-                <div className="text-sm font-medium leading-tight">{user?.fullName}</div>
+              <div className="hidden max-w-[140px] text-left md:block">
+                <div className="truncate text-sm font-medium leading-tight">{user?.fullName}</div>
                 <div className="text-[10px] leading-tight text-muted-foreground">Trading Account</div>
               </div>
               <ChevronDown className="h-4 w-4 opacity-50" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56">
-            <DropdownMenuLabel>{user?.email}</DropdownMenuLabel>
+          <DropdownMenuContent align="end" className="w-[min(14rem,calc(100vw-1.5rem))]">
+            <DropdownMenuLabel className="truncate">{user?.email}</DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => navigate({ to: "/profile" })}>Profile Settings</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => navigate({ to: "/referrals" })}>Referrals</DropdownMenuItem>

@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react'
 import { template as accountNotification } from './account-notification'
+import { template as newsletterDispatch } from './newsletter-dispatch'
 
 export interface TemplateEntry {
   component: ComponentType<any>
@@ -13,4 +14,5 @@ export interface TemplateEntry {
 /** Template registry — maps template names to their React Email components. */
 export const TEMPLATES: Record<string, TemplateEntry> = {
   'account-notification': accountNotification,
+  'newsletter-dispatch': newsletterDispatch,
 }

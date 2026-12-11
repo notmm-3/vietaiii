@@ -2,6 +2,10 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   NEWSLETTER_CATEGORY_META,
+  getAssetCaption,
+  normalizeNewsletterImageUrl,
+  parseNewsletterSections,
+  pickMixedRandomImages,
   type NewsletterItem,
 } from "@/lib/newsletter-assets";
 import { loadPublishedNewsletters } from "@/lib/newsletter-client";
@@ -9,6 +13,7 @@ import { useStore } from "@/lib/store";
 import {
   ChevronLeft,
   ChevronRight,
+  Clock,
   Newspaper,
   Sparkles,
   X,
@@ -41,6 +46,45 @@ function markSeenIds(userId: string, ids: string[]) {
   }
 }
 
+function EditorialFigure({
+  src,
+  alt,
+  caption,
+  aspect = "aspect-[16/10]",
+}: {
+  src: string;
+  alt: string;
+  caption?: string;
+  aspect?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  return (
+    <figure className="overflow-hidden rounded-2xl border border-border/70 bg-muted/20">
+      <div className={`${aspect} w-full overflow-hidden bg-muted/40`}>
+        {failed ? (
+          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-900 to-slate-800 p-6 text-center text-xs text-slate-300">
+            <span>{caption || alt}</span>
+          </div>
+        ) : (
+          <img
+            src={src}
+            alt={alt}
+            referrerPolicy="no-referrer"
+            onError={() => setFailed(true)}
+            className="h-full w-full object-cover"
+          />
+        )}
+      </div>
+      {caption && (
+        <figcaption className="border-t border-border/50 bg-background/70 px-3.5 py-2 text-xs leading-relaxed text-muted-foreground">
+          {caption}
+        </figcaption>
+      )}
+    </figure>
+  );
+}
+
 export function NewsletterFullscreenModal({
   open,
   items,
@@ -55,11 +99,9 @@ export function NewsletterFullscreenModal({
   onClose: () => void;
 }) {
   const [issueIdx, setIssueIdx] = useState(initialIndex);
-  const [imgIdx, setImgIdx] = useState(0);
 
   useEffect(() => {
     setIssueIdx(initialIndex);
-    setImgIdx(0);
   }, [initialIndex, open]);
 
   useEffect(() => {
@@ -75,28 +117,42 @@ export function NewsletterFullscreenModal({
 
   const issue = items[Math.min(issueIdx, items.length - 1)]!;
   const meta = NEWSLETTER_CATEGORY_META[issue.category];
-  const images = issue.images.length > 0 ? issue.images : meta.defaultImages;
-  const activeImg = images[Math.min(imgIdx, images.length - 1)]!;
-  const paragraphs = issue.body
-    .split(/\n{2,}/)
-    .map((p) => p.trim())
-    .filter(Boolean);
+  const rawPool = (
+    issue.images.length > 0
+      ? issue.images.map(normalizeNewsletterImageUrl)
+      : pickMixedRandomImages(issue.category, 3)
+  ).slice(0, 3);
+  const allImages =
+    rawPool.length >= 3
+      ? rawPool
+      : Array.from(
+          new Set([...rawPool, ...pickMixedRandomImages(issue.category, 3)]),
+        ).slice(0, 3);
+  const heroImg = allImages[0] ?? meta.defaultImages[0]!;
+  const sections = parseNewsletterSections({ ...issue, images: allImages });
+  const dateLabel = new Date(
+    issue.approvedAt ?? issue.createdAt,
+  ).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-background text-foreground"
+      className="fixed inset-0 z-50 flex flex-col overflow-x-clip overflow-y-auto bg-background text-foreground"
       role="dialog"
       aria-modal="true"
       aria-label={issue.headline}
     >
       {/* Top institutional masthead */}
-      <header className="sticky top-0 z-10 flex items-center justify-between border-b border-border/70 bg-background/95 px-4 py-3 backdrop-blur-md md:px-10">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-background/95 px-3 py-3 backdrop-blur-md sm:px-4 md:px-10">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg gradient-primary text-primary-foreground">
             <Newspaper className="h-4 w-4" />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-primary">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-primary">
               <span>{meta.kicker}</span>
               {previewBadge && (
                 <span className="rounded border border-warning/40 bg-warning/10 px-1.5 py-0.5 text-[10px] text-warning">
@@ -105,16 +161,12 @@ export function NewsletterFullscreenModal({
               )}
             </div>
             <div className="truncate text-xs text-muted-foreground">
-              {meta.label} · {new Date(issue.approvedAt ?? issue.createdAt).toLocaleDateString("en-US", {
-                month: "short",
-                day: "numeric",
-                year: "numeric",
-              })}
+              {meta.label} · {dateLabel} · {issue.readTime || "6 min read"}
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {items.length > 1 && (
             <div className="hidden items-center gap-1.5 sm:flex">
               <Button
@@ -122,10 +174,7 @@ export function NewsletterFullscreenModal({
                 variant="outline"
                 size="sm"
                 disabled={issueIdx === 0}
-                onClick={() => {
-                  setIssueIdx((i) => Math.max(0, i - 1));
-                  setImgIdx(0);
-                }}
+                onClick={() => setIssueIdx((i) => Math.max(0, i - 1))}
               >
                 <ChevronLeft className="mr-1 h-3.5 w-3.5" />
                 Newer
@@ -138,10 +187,9 @@ export function NewsletterFullscreenModal({
                 variant="outline"
                 size="sm"
                 disabled={issueIdx >= items.length - 1}
-                onClick={() => {
-                  setIssueIdx((i) => Math.min(items.length - 1, i + 1));
-                  setImgIdx(0);
-                }}
+                onClick={() =>
+                  setIssueIdx((i) => Math.min(items.length - 1, i + 1))
+                }
               >
                 Older
                 <ChevronRight className="ml-1 h-3.5 w-3.5" />
@@ -162,109 +210,109 @@ export function NewsletterFullscreenModal({
         </div>
       </header>
 
-      {/* Main full-screen multi-image editorial layout */}
-      <div className="mx-auto grid w-full max-w-6xl flex-1 gap-8 px-4 py-6 md:px-10 md:py-10 lg:grid-cols-[1.15fr_1fr] lg:items-start">
-        {/* Left: Primary showcase image + multi-image strip */}
-        <div className="space-y-4">
-          <div className="relative overflow-hidden rounded-2xl border border-border/70 bg-muted/20">
-            <img
-              src={activeImg}
-              alt={issue.headline}
-              className="aspect-[16/10] w-full object-cover"
-            />
-            {images.length > 1 && (
-              <div className="absolute inset-x-3 bottom-3 flex items-center justify-between">
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="secondary"
-                  className="h-8 w-8 rounded-full bg-background/85 backdrop-blur"
-                  onClick={() =>
-                    setImgIdx((i) => (i - 1 + images.length) % images.length)
-                  }
-                  aria-label="Previous image"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                <span className="rounded-full bg-background/85 px-2.5 py-0.5 text-[11px] font-medium tabular-nums backdrop-blur">
-                  Photo {imgIdx + 1} of {images.length}
-                </span>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="secondary"
-                  className="h-8 w-8 rounded-full bg-background/85 backdrop-blur"
-                  onClick={() => setImgIdx((i) => (i + 1) % images.length)}
-                  aria-label="Next image"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-            )}
-          </div>
-
-          {images.length > 1 && (
-            <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
-              {images.map((src, idx) => (
-                <button
-                  key={`${src}-${idx}`}
-                  type="button"
-                  onClick={() => setImgIdx(idx)}
-                  className={`overflow-hidden rounded-xl border transition ${
-                    idx === imgIdx
-                      ? "border-primary ring-2 ring-primary/30"
-                      : "border-border/60 opacity-70 hover:opacity-100"
-                  }`}
-                >
-                  <img
-                    src={src}
-                    alt={`${issue.headline} visual ${idx + 1}`}
-                    className="aspect-[16/10] w-full object-cover"
-                  />
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Right: Headline, key metric highlight & editorial briefing */}
-        <article className="space-y-6">
-          <div className="space-y-3 border-b border-border/60 pb-5">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <span className="inline-flex items-center gap-1 font-medium text-primary">
-                <Sparkles className="h-3.5 w-3.5" /> VIET AI Official Briefing
+      {/* Main institutional editorial article */}
+      <article className="mx-auto w-full max-w-3xl flex-1 space-y-8 px-4 py-6 md:px-8 md:py-10">
+        <section className="overflow-hidden rounded-xl border border-border/70 bg-card">
+          <div className="space-y-3 p-5 sm:p-7">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-primary">
+              <span className="inline-flex items-center gap-1 font-semibold uppercase tracking-wider">
+                <Sparkles className="h-3.5 w-3.5" />
+                VIET AI Institutional Research
               </span>
-              <span>·</span>
-              <span>{issue.subtitle || meta.label}</span>
+              <span className="text-muted-foreground">·</span>
+              <span className="inline-flex items-center gap-1 text-muted-foreground">
+                <Clock className="h-3.5 w-3.5" />
+                {issue.readTime || "6 min read"}
+              </span>
+              <span className="text-muted-foreground">·</span>
+              <span className="text-muted-foreground">{dateLabel}</span>
             </div>
-            <h1 className="font-[Space_Grotesk] text-2xl font-bold leading-tight tracking-tight md:text-4xl">
+            <h1 className="font-serif text-2xl font-bold leading-tight tracking-tight text-foreground md:text-3xl">
               {issue.headline}
             </h1>
-            {issue.summary && (
-              <p className="text-base leading-relaxed text-muted-foreground">
-                {issue.summary}
-              </p>
+            {issue.subtitle && (
+              <p className="text-sm text-muted-foreground">{issue.subtitle}</p>
             )}
           </div>
 
-          {(issue.highlightLabel || issue.highlightValue) && (
-            <div className="flex items-center justify-between rounded-xl border border-primary/30 bg-primary/5 px-5 py-4">
-              <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                {issue.highlightLabel || "Featured Figure"}
-              </div>
-              <div className="font-[Space_Grotesk] text-2xl font-bold tabular-nums text-success">
-                {issue.highlightValue}
-              </div>
+          {/* Compact proportional cover figure */}
+          <div className="border-y border-border/60 bg-muted/20 px-5 py-4 sm:px-7">
+            <div className="h-44 w-full overflow-hidden rounded-lg border border-border/60 sm:h-56">
+              <img
+                src={heroImg}
+                alt={issue.headline}
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-cover"
+              />
             </div>
-          )}
-
-          <div className="space-y-4 text-sm leading-7 text-foreground/90 md:text-base">
-            {paragraphs.map((para, i) => (
-              <p key={i}>{para}</p>
-            ))}
+            <div className="mt-2 font-serif text-xs italic text-muted-foreground">
+              Fig. 1 — {getAssetCaption(heroImg)}
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-5">
+          {/* Executive Summary & Highlight Metric Bar */}
+          <div className="grid gap-4 p-5 md:grid-cols-[1fr_auto] md:items-center sm:p-7">
+            <p className="text-sm leading-relaxed text-foreground/90 md:text-base">
+              {issue.summary}
+            </p>
+            {(issue.highlightLabel || issue.highlightValue) && (
+              <div className="shrink-0 rounded-lg border border-border/70 bg-background/60 px-4 py-3 text-left md:text-right">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  {issue.highlightLabel || "Featured Desk Metric"}
+                </div>
+                <div className="mt-0.5 text-xl font-bold tabular-nums text-success">
+                  {issue.highlightValue}
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Clean Long-Form Editorial Sections (inline figures only where assigned) */}
+        <div className="space-y-8">
+          {sections.map((sec, idx) => {
+            const paras = sec.body
+              .split(/\n{2,}/)
+              .map((p) => p.trim())
+              .filter(Boolean);
+            const secImg = sec.image ? normalizeNewsletterImageUrl(sec.image) : undefined;
+            const secCaption = secImg ? sec.caption || getAssetCaption(secImg) : undefined;
+
+            return (
+              <section
+                key={`${sec.heading}-${idx}`}
+                className="space-y-4 border-t border-border/60 pt-7"
+              >
+                <h2 className="font-serif text-xl font-bold tracking-tight text-foreground md:text-2xl">
+                  {sec.heading}
+                </h2>
+                <div className="space-y-3.5 text-sm leading-7 text-foreground/90 md:text-[15.5px]">
+                  {paras.map((p, pIdx) => (
+                    <p key={pIdx}>{p}</p>
+                  ))}
+                </div>
+                {secImg && (
+                  <div className="pt-2">
+                    <EditorialFigure
+                      src={secImg}
+                      alt={sec.heading}
+                      caption={secCaption}
+                      aspect="h-40 sm:h-48"
+                    />
+                  </div>
+                )}
+              </section>
+            );
+          })}
+        </div>
+
+        {/* Footer action bar */}
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-6 pb-4">
+          <div className="text-xs text-muted-foreground">
+            VIET AI Institutional Dispatch · Multi-Desk Briefing Archive
+          </div>
+
+          <div className="flex items-center gap-2">
             {items.length > 1 && (
               <div className="flex items-center gap-2 sm:hidden">
                 <Button
@@ -272,10 +320,7 @@ export function NewsletterFullscreenModal({
                   variant="outline"
                   size="sm"
                   disabled={issueIdx === 0}
-                  onClick={() => {
-                    setIssueIdx((i) => Math.max(0, i - 1));
-                    setImgIdx(0);
-                  }}
+                  onClick={() => setIssueIdx((i) => Math.max(0, i - 1))}
                 >
                   Newer
                 </Button>
@@ -284,10 +329,9 @@ export function NewsletterFullscreenModal({
                   variant="outline"
                   size="sm"
                   disabled={issueIdx >= items.length - 1}
-                  onClick={() => {
-                    setIssueIdx((i) => Math.min(items.length - 1, i + 1));
-                    setImgIdx(0);
-                  }}
+                  onClick={() =>
+                    setIssueIdx((i) => Math.min(items.length - 1, i + 1))
+                  }
                 >
                   Older
                 </Button>
@@ -296,13 +340,13 @@ export function NewsletterFullscreenModal({
             <Button
               type="button"
               onClick={onClose}
-              className="ml-auto gradient-primary text-primary-foreground"
+              className="gradient-primary text-primary-foreground"
             >
               Continue to Dashboard
             </Button>
           </div>
-        </article>
-      </div>
+        </footer>
+      </article>
     </div>
   );
 }
