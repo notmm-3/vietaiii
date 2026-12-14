@@ -16,6 +16,14 @@ import {
   Text,
 } from '@react-email/components'
 import type { TemplateEntry } from './registry'
+import type {
+  NewsletterFeaturedStory,
+  NewsletterInsightsBlock,
+  NewsletterInvestingGuide,
+  NewsletterMarketCard,
+  NewsletterMarketOverview,
+  NewsletterNewsStory,
+} from '../newsletter-assets'
 
 export interface NewsletterDispatchSection {
   heading: string
@@ -27,6 +35,7 @@ export interface NewsletterDispatchSection {
 export interface NewsletterDispatchProps {
   kicker?: string
   categoryLabel?: string
+  editionNumber?: string
   headline?: string
   subtitle?: string
   summary?: string
@@ -36,55 +45,183 @@ export interface NewsletterDispatchProps {
   highlightValue?: string
   heroImage?: string
   heroCaption?: string
+  marketOverview?: NewsletterMarketOverview
+  featuredStory?: NewsletterFeaturedStory
+  investingGuide?: NewsletterInvestingGuide
+  cryptoNews?: NewsletterNewsStory[]
+  stockNews?: NewsletterNewsStory[]
+  investingInsights?: NewsletterInsightsBlock
+  economyNews?: NewsletterNewsStory[]
   sections?: NewsletterDispatchSection[]
-  galleryImages?: { src: string; caption?: string }[]
   approvalMode?: boolean
+  readOnlineUrl?: string
+  websiteUrl?: string
+  archiveUrl?: string
+  privacyUrl?: string
+  unsubscribeUrl?: string
+  trackingPixelUrl?: string
   ctaLabel?: string
   ctaUrl?: string
 }
 
+function renderStoryRows(stories: NewsletterNewsStory[], sectionTitle: string, accentColor: string) {
+  if (!stories || stories.length === 0) return null
+  return (
+    <Section style={blockWrap}>
+      <Hr style={hairRule} />
+      <Text style={{ ...deskEyebrow, color: accentColor }}>{sectionTitle}</Text>
+      {stories.slice(0, 5).map((story, idx) => (
+        <Section
+          key={idx}
+          style={{
+            paddingTop: idx === 0 ? '6px' : '14px',
+            paddingBottom: '14px',
+            borderBottom: idx < stories.slice(0, 5).length - 1 ? '1px solid #ecece8' : 'none',
+          }}
+        >
+          <Row>
+            <Column style={{ width: '74%', paddingRight: '14px', verticalAlign: 'top' }}>
+              <Text style={storyMeta}>
+                {story.source}
+                {story.tag ? ` · ${story.tag}` : ''}
+              </Text>
+              <Link href={story.url} style={storyHeadlineLink}>
+                {story.title}
+              </Link>
+              <Text style={storySummary}>{story.summary}</Text>
+              <Link href={story.url} style={readMoreLink}>
+                Read More →
+              </Link>
+            </Column>
+            {story.image ? (
+              <Column style={{ width: '26%', verticalAlign: 'top', textAlign: 'right' }}>
+                <Link href={story.url}>
+                  <Img
+                    src={story.image}
+                    alt={story.title}
+                    width="124"
+                    height="82"
+                    style={thumbImgStyle}
+                  />
+                </Link>
+              </Column>
+            ) : null}
+          </Row>
+        </Section>
+      ))}
+    </Section>
+  )
+}
+
+function renderMarketCard(card: NewsletterMarketCard) {
+  const isUp = card.change24h >= 0
+  const deltaColor = isUp ? '#047857' : '#b91c1c'
+  const sign = isUp ? '+' : ''
+  const barWidth = `${Math.max(16, Math.min(100, card.strengthPct || 50))}%`
+  return (
+    <Section style={marketCardBox}>
+      <Row>
+        <Column style={{ width: '60%', verticalAlign: 'top' }}>
+          <Text style={marketSymbol}>{card.symbol}</Text>
+          <Text style={marketName}>{card.name}</Text>
+        </Column>
+        <Column style={{ width: '40%', textAlign: 'right', verticalAlign: 'top' }}>
+          <Text style={marketPrice}>{card.price}</Text>
+          <Text style={{ ...marketDelta, color: deltaColor }}>
+            {sign}
+            {card.change24h.toFixed(2)}%
+          </Text>
+        </Column>
+      </Row>
+      <Section style={barTrack}>
+        <Section
+          style={{
+            height: '3px',
+            width: barWidth,
+            backgroundColor: deltaColor,
+            borderRadius: '2px',
+          }}
+        />
+      </Section>
+    </Section>
+  )
+}
+
 export const NewsletterDispatchEmail = ({
-  kicker = 'VIET AI INSTITUTIONAL BRIEF',
-  categoryLabel = 'AI Systems & Markets',
-  headline = 'VIET AI Quantitative & Global Liquidity Briefing',
-  subtitle = 'Daily Institutional Strategy & Treasury Report',
+  kicker = 'VIET AI MARKETS & INTELLIGENCE',
+  categoryLabel = 'Daily Financial Briefing',
+  editionNumber,
+  headline = 'Global Equities, Digital Assets & Macro Liquidity Briefing',
+  subtitle = 'Daily Financial Markets, Crypto, Technology & Economic Coverage',
   summary = '',
   dateLabel = new Date().toLocaleDateString('en-US', {
+    weekday: 'short',
     month: 'short',
     day: 'numeric',
     year: 'numeric',
   }),
-  readTime = '6 min read',
-  highlightLabel = 'Featured Desk Metric',
-  highlightValue = '99.98%',
+  readTime = '5 min read',
+  highlightLabel = 'Market Desk Snapshot',
+  highlightValue = '',
   heroImage,
   heroCaption,
+  marketOverview,
+  featuredStory,
+  investingGuide,
+  cryptoNews = [],
+  stockNews = [],
+  investingInsights,
+  economyNews = [],
   sections = [],
   approvalMode = false,
-  ctaLabel = 'Open Platform Dashboard',
-  ctaUrl = 'https://vietai.dev/dashboard',
+  readOnlineUrl = 'https://vietai.dev/newsletter',
+  websiteUrl = 'https://vietai.dev',
+  archiveUrl = 'https://vietai.dev/newsletter',
+  privacyUrl = 'https://vietai.dev/privacy',
+  unsubscribeUrl = 'https://vietai.dev/newsletter?unsubscribe=manage',
+  trackingPixelUrl,
+  ctaLabel = 'Read Full Edition Online',
+  ctaUrl = 'https://vietai.dev/newsletter',
 }: NewsletterDispatchProps) => {
-  let figureIndex = heroImage ? 1 : 0
+  const hasStructuredBriefing =
+    Boolean(marketOverview?.cards?.length) ||
+    Boolean(featuredStory) ||
+    cryptoNews.length > 0 ||
+    stockNews.length > 0 ||
+    economyNews.length > 0
+
+  const marketPairs: [NewsletterMarketCard, NewsletterMarketCard | undefined][] = []
+  if (marketOverview?.cards) {
+    for (let i = 0; i < marketOverview.cards.length; i += 2) {
+      marketPairs.push([marketOverview.cards[i]!, marketOverview.cards[i + 1]])
+    }
+  }
 
   return (
     <Html lang="en" dir="ltr">
       <Head />
-      <Preview>{`${headline} — ${summary || subtitle}`.slice(0, 140)}</Preview>
+      <Preview>{`${headline} — ${summary || subtitle}`.slice(0, 145)}</Preview>
       <Body style={canvas}>
         <Container style={sheet}>
-          {/* Classic Editorial Publication Masthead */}
+          {/* A. PUBLICATION HEADER */}
           <Section style={masthead}>
             <Row>
               <Column style={{ width: '58%', verticalAlign: 'middle' }}>
-                <Text style={wordmark}>VIET AI</Text>
-                <Text style={deskSub}>{kicker}</Text>
+                <Link href={websiteUrl} style={wordmarkLink}>
+                  VIET AI
+                </Link>
+                <Text style={deskSub}>
+                  {kicker}
+                  {editionNumber ? ` · ${editionNumber}` : ''}
+                </Text>
               </Column>
               <Column style={{ width: '42%', textAlign: 'right', verticalAlign: 'middle' }}>
                 <Text style={editionMeta}>
-                  {dateLabel}
-                  <br />
-                  {readTime}
+                  {dateLabel} · {readTime}
                 </Text>
+                <Link href={readOnlineUrl} style={readOnlineLink}>
+                  Read Online →
+                </Link>
               </Column>
             </Row>
           </Section>
@@ -93,110 +230,321 @@ export const NewsletterDispatchEmail = ({
           {approvalMode ? (
             <Section style={approvalBanner}>
               <Text style={approvalText}>
-                <strong>ADMIN APPROVAL REQUIRED:</strong> This edition is queued in{' '}
-                <strong>Pending Approval</strong>. Review copy and visuals below before approving for member distribution.
+                <strong>ADMIN PREVIEW &amp; APPROVAL COPY:</strong> Review formatting, headlines, and attribution below before approving delivery to subscribers.
               </Text>
             </Section>
           ) : null}
 
-          {/* Headline, Deck & Key Desk Figure */}
+          {/* Editorial Intro Header */}
           <Section style={headerBlock}>
             <Text style={categoryKicker}>{categoryLabel}</Text>
             <Heading as="h1" style={h1}>
               {headline}
             </Heading>
             {subtitle ? <Text style={deckSubtitle}>{subtitle}</Text> : null}
-            {summary ? <Text style={leadText}>{summary}</Text> : null}
+            {summary && !featuredStory ? <Text style={leadText}>{summary}</Text> : null}
 
-            <Section style={kpiBox}>
-              <Row>
-                <Column style={{ width: '58%', verticalAlign: 'middle' }}>
-                  <Text style={kpiLabel}>{highlightLabel}</Text>
-                </Column>
-                <Column style={{ width: '42%', textAlign: 'right', verticalAlign: 'middle' }}>
-                  <Text style={kpiValue}>{highlightValue}</Text>
-                </Column>
-              </Row>
-            </Section>
+            {highlightValue ? (
+              <Section style={kpiBox}>
+                <Row>
+                  <Column style={{ width: '46%', verticalAlign: 'middle' }}>
+                    <Text style={kpiLabel}>{highlightLabel}</Text>
+                  </Column>
+                  <Column style={{ width: '54%', textAlign: 'right', verticalAlign: 'middle' }}>
+                    <Text style={kpiValue}>{highlightValue}</Text>
+                  </Column>
+                </Row>
+              </Section>
+            ) : null}
           </Section>
 
-          {/* Compact Lead Editorial Photograph (Strictly Proportioned) */}
-          {heroImage ? (
+          {/* B. DAILY MARKET OVERVIEW */}
+          {marketOverview && marketOverview.cards.length > 0 ? (
+            <Section style={blockWrap}>
+              <Hr style={hairRule} />
+              <Row style={{ marginBottom: '10px' }}>
+                <Column style={{ width: '55%', verticalAlign: 'middle' }}>
+                  <Text style={{ ...deskEyebrow, color: '#0f172a', margin: 0 }}>
+                    DAILY MARKET OVERVIEW
+                  </Text>
+                </Column>
+                <Column style={{ width: '45%', textAlign: 'right', verticalAlign: 'middle' }}>
+                  {marketOverview.globalCryptoCap ? (
+                    <Text style={globalCapText}>
+                      Crypto Cap {marketOverview.globalCryptoCap}
+                      {marketOverview.btcDominance ? ` · BTC Dom ${marketOverview.btcDominance}` : ''}
+                    </Text>
+                  ) : null}
+                </Column>
+              </Row>
+
+              {marketPairs.map(([left, right], rIdx) => (
+                <Row key={rIdx} style={{ marginBottom: '8px' }}>
+                  <Column style={{ width: '49%', paddingRight: '5px', verticalAlign: 'top' }}>
+                    {renderMarketCard(left)}
+                  </Column>
+                  <Column style={{ width: '49%', paddingLeft: '5px', verticalAlign: 'top' }}>
+                    {right ? renderMarketCard(right) : null}
+                  </Column>
+                </Row>
+              ))}
+
+              {marketOverview.sentimentNote ? (
+                <Text style={sentimentBox}>{marketOverview.sentimentNote}</Text>
+              ) : null}
+            </Section>
+          ) : null}
+
+          {/* G. FEATURED STORY */}
+          {featuredStory ? (
+            <Section style={blockWrap}>
+              <Hr style={hairRule} />
+              <Text style={{ ...deskEyebrow, color: '#1d4ed8' }}>FEATURED STORY</Text>
+              {featuredStory.image ? (
+                <Link href={featuredStory.url}>
+                  <Img
+                    src={featuredStory.image}
+                    alt={featuredStory.headline}
+                    width="536"
+                    height="210"
+                    style={heroImgStyle}
+                  />
+                </Link>
+              ) : null}
+              <Text style={featuredSource}>
+                {featuredStory.source} · Lead Editorial Dispatch
+              </Text>
+              <Heading as="h2" style={featuredHeading}>
+                {featuredStory.headline}
+              </Heading>
+              <Text style={bodyText}>{featuredStory.summary}</Text>
+              <Section style={{ paddingTop: '4px', paddingBottom: '6px' }}>
+                <Button href={featuredStory.url} style={primaryBtn}>
+                  {featuredStory.ctaLabel || 'Read Full Story'}
+                </Button>
+              </Section>
+            </Section>
+          ) : heroImage ? (
             <Section style={figureWrap}>
               <Img
                 src={heroImage}
                 alt={headline}
                 width="536"
-                height="200"
+                height="204"
                 style={heroImgStyle}
               />
-              <Text style={figureCaption}>
-                Fig. 1 — {heroCaption || headline}
-              </Text>
+              {heroCaption ? <Text style={figureCaption}>{heroCaption}</Text> : null}
             </Section>
           ) : null}
 
-          {/* Clean Long-Form Editorial Sections (Max 2 Compact Inline Figures) */}
-          {sections.map((sec, idx) => {
-            const paragraphs = sec.body
-              .split(/\n{2,}/)
-              .map((p) => p.trim())
-              .filter(Boolean)
+          {/* DEDICATED SINGLE-SERVICE INVESTING & ACTIVATION GUIDE */}
+          {investingGuide ? (
+            <Section style={blockWrap}>
+              <Hr style={hairRule} />
+              <Text style={{ ...deskEyebrow, color: '#047857' }}>
+                {investingGuide.serviceLabel.toUpperCase()} · STEP-BY-STEP INVESTING GUIDE
+              </Text>
 
-            const showImage = Boolean(sec.image)
-            const currentFigNum = showImage ? ++figureIndex : 0
+              {investingGuide.picks.length > 0 ? (
+                <Section style={{ marginBottom: '14px' }}>
+                  <Text style={insightLabel}>
+                    RECOMMENDED FROM OUR LIVE {investingGuide.serviceLabel.toUpperCase()} LIST
+                  </Text>
+                  {investingGuide.picks.map((pick, pIdx) => (
+                    <Section key={pIdx} style={guidePickCard}>
+                      <Row>
+                        <Column style={{ width: '64%', verticalAlign: 'top', paddingRight: '10px' }}>
+                          <Text style={guidePickName}>{pick.name}</Text>
+                          <Text style={guidePickSub}>{pick.subtitle}</Text>
+                          {pick.description ? (
+                            <Text style={guidePickDesc}>{pick.description}</Text>
+                          ) : null}
+                        </Column>
+                        <Column style={{ width: '36%', verticalAlign: 'top', textAlign: 'right' }}>
+                          <Text style={guidePickMetricA}>{pick.metricA}</Text>
+                          <Text style={guidePickMetricB}>{pick.metricB}</Text>
+                        </Column>
+                      </Row>
+                    </Section>
+                  ))}
+                </Section>
+              ) : null}
 
-            return (
-              <Section key={idx} style={sectionBlock}>
-                <Hr style={rule} />
-                <Heading as="h2" style={h2}>
-                  {sec.heading}
-                </Heading>
-                {paragraphs.map((para, pIdx) => (
-                  <Text key={pIdx} style={bodyText}>
-                    {para}
+              <Section style={guideStepsBox}>
+                <Text style={insightLabel}>HOW TO DEPOSIT &amp; START ON VIET AI</Text>
+                {investingGuide.steps.map((step, sIdx) => (
+                  <Text key={sIdx} style={guideStepRow}>
+                    <strong style={{ color: '#0f172a' }}>Step {sIdx + 1}:</strong> {step}
                   </Text>
                 ))}
-                {showImage && sec.image ? (
-                  <Section style={inlineFigureWrap}>
-                    <Img
-                      src={sec.image}
-                      alt={sec.heading}
-                      width="536"
-                      height="168"
-                      style={inlineImgStyle}
-                    />
-                    {sec.caption ? (
-                      <Text style={figureCaption}>
-                        Fig. {currentFigNum} — {sec.caption}
+                <Section style={{ paddingTop: '10px' }}>
+                  <Row>
+                    <Column style={{ paddingRight: '8px', verticalAlign: 'middle' }}>
+                      <Button
+                        href={investingGuide.depositUrl || `${websiteUrl}/deposit`}
+                        style={emeraldBtn}
+                      >
+                        1. Deposit Funds →
+                      </Button>
+                    </Column>
+                    <Column style={{ verticalAlign: 'middle' }}>
+                      <Button
+                        href={investingGuide.serviceUrl || `${websiteUrl}${investingGuide.servicePath}`}
+                        style={primaryBtn}
+                      >
+                        2. {investingGuide.actionLabel} →
+                      </Button>
+                    </Column>
+                  </Row>
+                </Section>
+              </Section>
+            </Section>
+          ) : null}
+
+          {/* C. TOP CRYPTO NEWS */}
+          {renderStoryRows(cryptoNews, 'TOP CRYPTO & DIGITAL ASSET NEWS', '#047857')}
+
+          {/* D. STOCK MARKET & INVESTMENT NEWS */}
+          {renderStoryRows(stockNews, 'STOCK MARKET & PUBLIC COMPANIES', '#1d4ed8')}
+
+          {/* E. INVESTING & MARKET INSIGHTS */}
+          {investingInsights ? (
+            <Section style={blockWrap}>
+              <Hr style={hairRule} />
+              <Text style={{ ...deskEyebrow, color: '#0f172a' }}>
+                INVESTING &amp; MARKET INSIGHTS
+              </Text>
+              <Section style={insightPanel}>
+                <Text style={insightLabel}>FACTUAL MARKET CONTEXT</Text>
+                <Text style={insightBody}>{investingInsights.factualContext}</Text>
+
+                {investingInsights.bullishThemes.length > 0 ? (
+                  <Section style={{ marginTop: '12px' }}>
+                    <Text style={{ ...insightLabel, color: '#047857' }}>
+                      CONSTRUCTIVE THEMES &amp; OPPORTUNITIES
+                    </Text>
+                    {investingInsights.bullishThemes.map((point, idx) => (
+                      <Text key={idx} style={insightBullet}>
+                        • {point}
                       </Text>
-                    ) : null}
+                    ))}
+                  </Section>
+                ) : null}
+
+                {investingInsights.riskWatch.length > 0 ? (
+                  <Section style={{ marginTop: '12px' }}>
+                    <Text style={{ ...insightLabel, color: '#b91c1c' }}>
+                      RISKS INVESTORS SHOULD WATCH
+                    </Text>
+                    {investingInsights.riskWatch.map((risk, idx) => (
+                      <Text key={idx} style={insightBullet}>
+                        • {risk}
+                      </Text>
+                    ))}
                   </Section>
                 ) : null}
               </Section>
-            )
-          })}
+            </Section>
+          ) : null}
 
-          {/* Understated Executive Action */}
+          {/* F. GLOBAL BUSINESS & ECONOMIC NEWS */}
+          {renderStoryRows(economyNews, 'GLOBAL BUSINESS & ECONOMIC POLICY', '#0f172a')}
+
+          {/* Fallback / Custom Editorial Sections when structured desks are absent */}
+          {!hasStructuredBriefing &&
+            sections.map((sec, idx) => {
+              const paragraphs = sec.body
+                .split(/\n{2,}/)
+                .map((p) => p.trim())
+                .filter(Boolean)
+              return (
+                <Section key={idx} style={blockWrap}>
+                  <Hr style={hairRule} />
+                  <Heading as="h2" style={h2}>
+                    {sec.heading}
+                  </Heading>
+                  {paragraphs.map((para, pIdx) => (
+                    <Text key={pIdx} style={bodyText}>
+                      {para}
+                    </Text>
+                  ))}
+                  {sec.image ? (
+                    <Section style={{ margin: '14px 0 4px' }}>
+                      <Img
+                        src={sec.image}
+                        alt={sec.heading}
+                        width="536"
+                        height="172"
+                        style={inlineImgStyle}
+                      />
+                      {sec.caption ? <Text style={figureCaption}>{sec.caption}</Text> : null}
+                    </Section>
+                  ) : null}
+                </Section>
+              )
+            })}
+
+          {/* Primary Footer CTA */}
           <Section style={ctaSection}>
-            <Hr style={rule} />
-            <Section style={{ paddingTop: '22px' }}>
+            <Hr style={hairRule} />
+            <Section style={{ paddingTop: '20px' }}>
               <Button href={ctaUrl} style={ctaButton}>
                 {ctaLabel}
               </Button>
             </Section>
           </Section>
 
-          {/* Quiet Institutional Footer */}
+          {/* H. NEWSLETTER FOOTER */}
           <Section style={footerSection}>
-            <Text style={footerText}>
-              VIET AI Institutional Research &amp; Wealth Advisory ·{' '}
-              <Link href="mailto:support@vietai.dev" style={{ color: '#0f172a', textDecoration: 'underline' }}>
+            <Text style={footerLinksRow}>
+              <Link href={websiteUrl} style={footerLink}>
+                Website
+              </Link>
+              {' · '}
+              <Link href={archiveUrl} style={footerLink}>
+                Newsletter Archive
+              </Link>
+              {' · '}
+              <Link href={`${websiteUrl}/crypto-news`} style={footerLink}>
+                Crypto
+              </Link>
+              {' · '}
+              <Link href={`${websiteUrl}/stock-market`} style={footerLink}>
+                Markets
+              </Link>
+              {' · '}
+              <Link href={`${websiteUrl}/contact`} style={footerLink}>
+                Contact
+              </Link>
+            </Text>
+            <Text style={footerLinksRow}>
+              <Link href={privacyUrl} style={footerLink}>
+                Privacy Policy
+              </Link>
+              {' · '}
+              <Link href={unsubscribeUrl} style={footerLink}>
+                Unsubscribe
+              </Link>
+              {' · '}
+              <Link href="mailto:support@vietai.dev" style={footerLink}>
                 support@vietai.dev
               </Link>
-              <br />
-              © {new Date().getFullYear()} VIET AI. Digital assets and algorithmic mandates carry investment risk.
             </Text>
+            <Text style={disclaimerText}>
+              Disclaimer: VIET AI provides financial news, market data, and editorial commentary strictly for informational and educational purposes. Nothing in this publication constitutes investment, legal, tax, or financial advice, nor an offer or solicitation to buy or sell securities or digital assets.
+            </Text>
+            <Text style={copyrightText}>
+              © {new Date().getFullYear()} VIET AI Financial Media &amp; Research.
+            </Text>
+            {trackingPixelUrl ? (
+              <Img
+                src={trackingPixelUrl}
+                alt=""
+                width="1"
+                height="1"
+                style={{ display: 'block', width: '1px', height: '1px', border: 0 }}
+              />
+            ) : null}
           </Section>
         </Container>
       </Body>
@@ -208,71 +556,70 @@ export const template = {
   component: NewsletterDispatchEmail,
   subject: (d: Record<string, any>) =>
     d.approvalMode
-      ? `[Admin Review] ${d.headline || 'VIET AI Institutional Brief'}`
-      : d.headline || 'VIET AI Institutional Brief',
-  displayName: 'Executive Editorial Newsletter',
+      ? `[Admin Review] ${d.headline || 'VIET AI Financial Markets Brief'}`
+      : d.headline || 'VIET AI Financial Markets Brief',
+  displayName: 'Executive Financial Newsletter',
   previewData: {
-    kicker: 'VIET AI QUANTITATIVE DISPATCH',
-    categoryLabel: 'AI Systems & Execution',
-    headline: 'VIET AI Neural Engine v4.8 Expands Cross-Venue Liquidity Capture',
-    subtitle: 'Daily Quantitative Intelligence & Execution Research',
+    kicker: 'VIET AI MARKETS & INTELLIGENCE',
+    categoryLabel: 'Daily Financial Briefing',
+    editionNumber: 'No. 142',
+    headline: 'Equities Steady Near Record Highs as Bitcoin Institutional Flows Strengthen',
+    subtitle: 'VIET AI Morning Market Brief · Global Equities, Crypto & Macro Policy',
     summary:
-      'Algorithmic execution latency upgrades lifted net fill precision across 14 spot, commodity, and derivative liquidity venues.',
-    highlightLabel: '24h Execution Uptime',
-    highlightValue: '99.98%',
-    heroImage:
-      'https://plus.unsplash.com/premium_photo-1764705618971-bf125023ac6e?auto=format&fit=crop&w=960&h=400&q=80',
-    heroCaption: 'High-throughput AI server aisle executing quantitative inference and order routing.',
-    sections: [
-      {
-        heading: '01. Cross-Venue Execution Upgrades',
-        body: 'Latency compression across London and New York market overlap windows improved automated order fill precision across all active accounts.',
-      },
-      {
-        heading: '02. Risk Calibration & Liquidity Depth',
-        body: 'Co-located telemetry pipelines monitor realized spread dispersion across major currency and commodity benchmarks.',
-        image:
-          'https://images.unsplash.com/photo-1590283603385-17ffb3a7f29f?auto=format&fit=crop&w=960&h=400&q=80',
-        caption: 'Real-time BTC/USD candlestick depth monitored across global liquidity venues.',
-      },
-    ],
-    ctaLabel: 'Review & Approve in Admin',
-    ctaUrl: 'https://vietai.dev/admin',
+      'Treasury yields ease following fresh inflation readings while enterprise technology and spot digital asset venues record broad institutional volume.',
+    highlightLabel: 'BTC / S&P 500 Snapshot',
+    highlightValue: '$94,250 · 6,032.18',
+    marketOverview: {
+      globalCryptoCap: '$3.28T',
+      btcDominance: '56.4%',
+      sentimentNote:
+        'S&P 500 and Nasdaq hold constructive gains while Bitcoin consolidates institutional inflows.',
+      cards: [
+        { symbol: 'GSPC', name: 'S&P 500', price: '6,032.18', change24h: 0.48, strengthPct: 68 },
+        { symbol: 'IXIC', name: 'Nasdaq', price: '19,412.60', change24h: 0.82, strengthPct: 74 },
+        { symbol: 'BTC', name: 'Bitcoin', price: '$94,250.00', change24h: 1.94, strengthPct: 80 },
+        { symbol: 'ETH', name: 'Ethereum', price: '$3,340.50', change24h: 1.15, strengthPct: 66 },
+      ],
+    },
+    ctaLabel: 'Read Full Edition Online',
+    ctaUrl: 'https://vietai.dev/newsletter',
   },
 } satisfies TemplateEntry
 
 const canvas = {
   backgroundColor: '#f4f4f1',
   fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
-  color: '#18181b',
+  color: '#111827',
   padding: '28px 12px',
 }
 
 const sheet = {
   maxWidth: '600px',
   backgroundColor: '#ffffff',
-  borderTop: '4px solid #18181b',
-  borderRight: '1px solid #e4e4e7',
-  borderBottom: '1px solid #e4e4e7',
-  borderLeft: '1px solid #e4e4e7',
+  borderTop: '4px solid #0f172a',
+  borderRight: '1px solid #e5e7eb',
+  borderBottom: '1px solid #e5e7eb',
+  borderLeft: '1px solid #e5e7eb',
   borderRadius: '4px',
   overflow: 'hidden',
 }
 
 const masthead = {
-  padding: '20px 32px 16px',
-  borderBottom: '1px solid #e4e4e7',
+  padding: '20px 30px 16px',
+  borderBottom: '1px solid #e5e7eb',
   backgroundColor: '#ffffff',
 }
 
-const wordmark = {
+const wordmarkLink = {
+  display: 'inline-block',
   margin: '0 0 2px',
   fontFamily: "Georgia, 'Times New Roman', serif",
-  fontSize: '20px',
+  fontSize: '21px',
   lineHeight: '24px',
   fontWeight: 700,
-  letterSpacing: '0.06em',
-  color: '#09090b',
+  letterSpacing: '0.07em',
+  color: '#0f172a',
+  textDecoration: 'none',
 }
 
 const deskSub = {
@@ -280,22 +627,29 @@ const deskSub = {
   fontSize: '10px',
   lineHeight: '14px',
   fontWeight: 600,
-  letterSpacing: '0.14em',
+  letterSpacing: '0.13em',
   textTransform: 'uppercase' as const,
-  color: '#71717a',
+  color: '#6b7280',
 }
 
 const editionMeta = {
-  margin: 0,
+  margin: '0 0 3px',
   fontSize: '11px',
-  lineHeight: '16px',
-  color: '#71717a',
+  lineHeight: '15px',
+  color: '#6b7280',
+}
+
+const readOnlineLink = {
+  fontSize: '11px',
+  fontWeight: 600,
+  color: '#1d4ed8',
+  textDecoration: 'none',
 }
 
 const approvalBanner = {
   backgroundColor: '#fefce8',
   borderBottom: '1px solid #fde047',
-  padding: '12px 32px',
+  padding: '12px 30px',
 }
 
 const approvalText = {
@@ -306,7 +660,7 @@ const approvalText = {
 }
 
 const headerBlock = {
-  padding: '26px 32px 14px',
+  padding: '24px 30px 12px',
 }
 
 const categoryKicker = {
@@ -315,85 +669,168 @@ const categoryKicker = {
   fontWeight: 700,
   letterSpacing: '0.12em',
   textTransform: 'uppercase' as const,
-  color: '#1d4ed8',
+  color: '#047857',
 }
 
 const h1 = {
-  margin: '0 0 10px',
+  margin: '0 0 8px',
   fontFamily: "Georgia, 'Times New Roman', serif",
   fontSize: '25px',
   lineHeight: '32px',
   fontWeight: 700,
-  color: '#09090b',
+  color: '#0f172a',
   letterSpacing: '-0.015em',
 }
 
 const deckSubtitle = {
-  margin: '0 0 14px',
+  margin: '0 0 12px',
   fontSize: '13px',
   lineHeight: '19px',
-  color: '#71717a',
+  color: '#6b7280',
 }
 
 const leadText = {
-  margin: '0 0 18px',
+  margin: '0 0 16px',
   fontSize: '15px',
   lineHeight: '24px',
-  color: '#27272a',
+  color: '#1f2937',
 }
 
 const kpiBox = {
-  backgroundColor: '#fafaf9',
-  border: '1px solid #e4e4e7',
+  backgroundColor: '#f8fafc',
+  border: '1px solid #e2e8f0',
   borderRadius: '4px',
-  padding: '12px 16px',
+  padding: '10px 14px',
 }
 
 const kpiLabel = {
   margin: 0,
-  fontSize: '11px',
-  fontWeight: 600,
-  letterSpacing: '0.08em',
+  fontSize: '10px',
+  fontWeight: 700,
+  letterSpacing: '0.09em',
   textTransform: 'uppercase' as const,
-  color: '#52525b',
+  color: '#475569',
 }
 
 const kpiValue = {
   margin: 0,
-  fontSize: '18px',
+  fontSize: '14px',
   fontWeight: 700,
-  color: '#047857',
+  color: '#0f172a',
   fontVariantNumeric: 'tabular-nums',
 }
 
+const blockWrap = {
+  padding: '6px 30px 16px',
+}
+
+const hairRule = {
+  borderColor: '#e5e7eb',
+  margin: '0 0 16px',
+}
+
+const deskEyebrow = {
+  margin: '0 0 10px',
+  fontSize: '11px',
+  fontWeight: 700,
+  letterSpacing: '0.13em',
+  textTransform: 'uppercase' as const,
+}
+
+const globalCapText = {
+  margin: 0,
+  fontSize: '11px',
+  color: '#4b5563',
+  fontVariantNumeric: 'tabular-nums',
+}
+
+const marketCardBox = {
+  backgroundColor: '#f9fafb',
+  border: '1px solid #e5e7eb',
+  borderRadius: '4px',
+  padding: '10px 12px',
+}
+
+const marketSymbol = {
+  margin: '0 0 1px',
+  fontSize: '12px',
+  fontWeight: 700,
+  color: '#0f172a',
+}
+
+const marketName = {
+  margin: 0,
+  fontSize: '10.5px',
+  color: '#6b7280',
+}
+
+const marketPrice = {
+  margin: '0 0 1px',
+  fontSize: '12.5px',
+  fontWeight: 700,
+  color: '#0f172a',
+  fontVariantNumeric: 'tabular-nums',
+}
+
+const marketDelta = {
+  margin: 0,
+  fontSize: '11px',
+  fontWeight: 700,
+  fontVariantNumeric: 'tabular-nums',
+}
+
+const barTrack = {
+  marginTop: '7px',
+  height: '3px',
+  width: '100%',
+  backgroundColor: '#e5e7eb',
+  borderRadius: '2px',
+}
+
+const sentimentBox = {
+  margin: '10px 0 0',
+  padding: '10px 12px',
+  backgroundColor: '#f8fafc',
+  border: '1px solid #e2e8f0',
+  borderRadius: '4px',
+  fontSize: '12.5px',
+  lineHeight: '19px',
+  color: '#334155',
+}
+
 const figureWrap = {
-  padding: '8px 32px 18px',
+  padding: '6px 30px 16px',
 }
 
 const heroImgStyle = {
   display: 'block',
   width: '100%',
   maxWidth: '536px',
-  height: '200px',
-  maxHeight: '200px',
+  height: '210px',
+  maxHeight: '210px',
   objectFit: 'cover' as const,
   borderRadius: '4px',
-  border: '1px solid #e4e4e7',
-}
-
-const inlineFigureWrap = {
-  margin: '16px 0 4px',
+  border: '1px solid #e5e7eb',
 }
 
 const inlineImgStyle = {
   display: 'block',
   width: '100%',
   maxWidth: '536px',
-  height: '168px',
-  maxHeight: '168px',
+  height: '172px',
+  maxHeight: '172px',
   objectFit: 'cover' as const,
   borderRadius: '4px',
-  border: '1px solid #e4e4e7',
+  border: '1px solid #e5e7eb',
+}
+
+const thumbImgStyle = {
+  display: 'block',
+  width: '124px',
+  height: '82px',
+  objectFit: 'cover' as const,
+  borderRadius: '4px',
+  border: '1px solid #e5e7eb',
 }
 
 const figureCaption = {
@@ -402,16 +839,89 @@ const figureCaption = {
   fontStyle: 'italic' as const,
   fontSize: '11px',
   lineHeight: '16px',
-  color: '#71717a',
+  color: '#6b7280',
 }
 
-const sectionBlock = {
-  padding: '4px 32px 16px',
+const featuredSource = {
+  margin: '12px 0 4px',
+  fontSize: '10.5px',
+  fontWeight: 700,
+  letterSpacing: '0.09em',
+  textTransform: 'uppercase' as const,
+  color: '#6b7280',
 }
 
-const rule = {
-  borderColor: '#e4e4e7',
-  margin: '0 0 18px',
+const featuredHeading = {
+  margin: '0 0 8px',
+  fontFamily: "Georgia, 'Times New Roman', serif",
+  fontSize: '20px',
+  lineHeight: '27px',
+  fontWeight: 700,
+  color: '#0f172a',
+}
+
+const storyMeta = {
+  margin: '0 0 3px',
+  fontSize: '10px',
+  fontWeight: 700,
+  letterSpacing: '0.08em',
+  textTransform: 'uppercase' as const,
+  color: '#6b7280',
+}
+
+const storyHeadlineLink = {
+  display: 'block',
+  margin: '0 0 5px',
+  fontFamily: "Georgia, 'Times New Roman', serif",
+  fontSize: '15.5px',
+  lineHeight: '21px',
+  fontWeight: 700,
+  color: '#0f172a',
+  textDecoration: 'none',
+}
+
+const storySummary = {
+  margin: '0 0 6px',
+  fontSize: '13px',
+  lineHeight: '19px',
+  color: '#374151',
+}
+
+const readMoreLink = {
+  fontSize: '12px',
+  fontWeight: 600,
+  color: '#1d4ed8',
+  textDecoration: 'none',
+}
+
+const insightPanel = {
+  backgroundColor: '#fafaf8',
+  border: '1px solid #e5e7eb',
+  borderRadius: '4px',
+  padding: '14px 16px',
+}
+
+const insightLabel = {
+  margin: '0 0 4px',
+  fontSize: '10px',
+  fontWeight: 700,
+  letterSpacing: '0.1em',
+  textTransform: 'uppercase' as const,
+  color: '#475569',
+}
+
+const insightBody = {
+  margin: 0,
+  fontSize: '13.5px',
+  lineHeight: '21px',
+  color: '#1f2937',
+}
+
+const insightBullet = {
+  margin: '0 0 4px',
+  fontSize: '13px',
+  lineHeight: '20px',
+  color: '#374151',
 }
 
 const h2 = {
@@ -420,26 +930,109 @@ const h2 = {
   fontSize: '17px',
   lineHeight: '24px',
   fontWeight: 700,
-  color: '#09090b',
+  color: '#0f172a',
 }
 
 const bodyText = {
   margin: '0 0 12px',
-  fontSize: '14.5px',
-  lineHeight: '24px',
-  color: '#27272a',
+  fontSize: '14px',
+  lineHeight: '22px',
+  color: '#1f2937',
+}
+
+const primaryBtn = {
+  backgroundColor: '#1d4ed8',
+  color: '#ffffff',
+  borderRadius: '4px',
+  padding: '10px 18px',
+  fontSize: '12px',
+  fontWeight: 600,
+  textDecoration: 'none',
+  display: 'inline-block',
+}
+
+const emeraldBtn = {
+  backgroundColor: '#047857',
+  color: '#ffffff',
+  borderRadius: '4px',
+  padding: '10px 18px',
+  fontSize: '12px',
+  fontWeight: 600,
+  textDecoration: 'none',
+  display: 'inline-block',
+}
+
+const guidePickCard = {
+  backgroundColor: '#f8fafc',
+  border: '1px solid #cbd5e1',
+  borderLeft: '3px solid #047857',
+  borderRadius: '4px',
+  padding: '11px 14px',
+  marginBottom: '8px',
+}
+
+const guidePickName = {
+  margin: '0 0 2px',
+  fontFamily: "Georgia, 'Times New Roman', serif",
+  fontSize: '15px',
+  fontWeight: 700,
+  color: '#0f172a',
+}
+
+const guidePickSub = {
+  margin: '0 0 4px',
+  fontSize: '11px',
+  fontWeight: 600,
+  color: '#475569',
+}
+
+const guidePickDesc = {
+  margin: 0,
+  fontSize: '12px',
+  lineHeight: '17px',
+  color: '#334155',
+}
+
+const guidePickMetricA = {
+  margin: '0 0 2px',
+  fontSize: '13px',
+  fontWeight: 700,
+  color: '#047857',
+  fontVariantNumeric: 'tabular-nums',
+}
+
+const guidePickMetricB = {
+  margin: 0,
+  fontSize: '11.5px',
+  fontWeight: 600,
+  color: '#0f172a',
+  fontVariantNumeric: 'tabular-nums',
+}
+
+const guideStepsBox = {
+  backgroundColor: '#fafaf8',
+  border: '1px solid #e5e7eb',
+  borderRadius: '4px',
+  padding: '14px 16px',
+}
+
+const guideStepRow = {
+  margin: '0 0 6px',
+  fontSize: '13px',
+  lineHeight: '20px',
+  color: '#1f2937',
 }
 
 const ctaSection = {
-  padding: '4px 32px 26px',
+  padding: '4px 30px 24px',
   textAlign: 'center' as const,
 }
 
 const ctaButton = {
-  backgroundColor: '#18181b',
+  backgroundColor: '#0f172a',
   color: '#ffffff',
   borderRadius: '4px',
-  padding: '12px 28px',
+  padding: '12px 26px',
   fontSize: '13px',
   fontWeight: 600,
   letterSpacing: '0.02em',
@@ -448,15 +1041,37 @@ const ctaButton = {
 }
 
 const footerSection = {
-  padding: '18px 32px',
+  padding: '20px 30px',
   backgroundColor: '#fafaf9',
-  borderTop: '1px solid #e4e4e7',
+  borderTop: '1px solid #e5e7eb',
 }
 
-const footerText = {
-  margin: 0,
-  fontSize: '11px',
+const footerLinksRow = {
+  margin: '0 0 8px',
+  fontSize: '11.5px',
   lineHeight: '18px',
-  color: '#71717a',
+  color: '#6b7280',
+  textAlign: 'center' as const,
+}
+
+const footerLink = {
+  color: '#0f172a',
+  fontWeight: 600,
+  textDecoration: 'underline',
+}
+
+const disclaimerText = {
+  margin: '10px 0 8px',
+  fontSize: '10.5px',
+  lineHeight: '16px',
+  color: '#6b7280',
+  textAlign: 'center' as const,
+}
+
+const copyrightText = {
+  margin: 0,
+  fontSize: '10.5px',
+  lineHeight: '15px',
+  color: '#9ca3af',
   textAlign: 'center' as const,
 }

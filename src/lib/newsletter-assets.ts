@@ -1,3 +1,11 @@
+import {
+  EDITORIAL_IMAGES,
+  editorialImageForCategory,
+  type MarketFeedSnapshot,
+  type MarketQuote,
+  type NewsStory,
+} from "./financial-feed.types";
+
 export type NewsletterCategory =
   | "ai_systems"
   | "world_crypto"
@@ -6,6 +14,35 @@ export type NewsletterCategory =
 
 export type NewsletterStatus = "pending_approval" | "published";
 
+export type NewsletterServiceKey =
+  | "aiBots"
+  | "copyTrading"
+  | "investmentPlans"
+  | "mining"
+  | "goldMining"
+  | "signals";
+
+export type NewsletterGuidePick = {
+  id?: string;
+  name: string;
+  subtitle: string;
+  metricA: string;
+  metricB: string;
+  description?: string;
+};
+
+export type NewsletterInvestingGuide = {
+  serviceKey: NewsletterServiceKey;
+  serviceLabel: string;
+  servicePath: string;
+  depositPath: string;
+  actionLabel: string;
+  depositUrl?: string;
+  serviceUrl?: string;
+  picks: NewsletterGuidePick[];
+  steps: string[];
+};
+
 export type NewsletterSection = {
   heading: string;
   body: string;
@@ -13,20 +50,71 @@ export type NewsletterSection = {
   caption?: string;
 };
 
+export type NewsletterMarketCard = {
+  symbol: string;
+  name: string;
+  price: string;
+  change24h: number;
+  strengthPct: number;
+};
+
+export type NewsletterNewsStory = {
+  title: string;
+  summary: string;
+  url: string;
+  source: string;
+  image?: string;
+  tag?: string;
+};
+
+export type NewsletterFeaturedStory = {
+  headline: string;
+  summary: string;
+  url: string;
+  source: string;
+  image: string;
+  ctaLabel?: string;
+};
+
+export type NewsletterInsightsBlock = {
+  factualContext: string;
+  bullishThemes: string[];
+  riskWatch: string[];
+  emergingThemes?: string;
+};
+
+export type NewsletterMarketOverview = {
+  globalCryptoCap?: string;
+  globalCryptoChange?: number;
+  btcDominance?: string;
+  sentimentNote: string;
+  cards: NewsletterMarketCard[];
+};
+
 export type NewsletterItem = {
   id: string;
   category: NewsletterCategory;
+  serviceType?: NewsletterServiceKey;
+  investingGuide?: NewsletterInvestingGuide;
+  editionNumber?: string;
   headline: string;
   subtitle: string;
   summary: string;
   body: string;
   sections?: NewsletterSection[];
+  marketOverview?: NewsletterMarketOverview;
+  featuredStory?: NewsletterFeaturedStory;
+  cryptoNews?: NewsletterNewsStory[];
+  stockNews?: NewsletterNewsStory[];
+  investingInsights?: NewsletterInsightsBlock;
+  economyNews?: NewsletterNewsStory[];
   readTime?: string;
   highlightLabel: string;
   highlightValue: string;
   images: string[];
   status: NewsletterStatus;
   autoDaily?: boolean;
+  scheduledFor?: string;
   emailedTo?: string;
   emailedAdminAt?: string;
   emailSent?: boolean;
@@ -48,192 +136,90 @@ export type NewsletterAsset = {
   category: NewsletterCategory | "all";
 };
 
-const INTERNET_IMG = {
-  aiCluster:
-    "https://plus.unsplash.com/premium_photo-1764705618971-bf125023ac6e?auto=format&fit=crop&w=960&h=400&q=80",
-  aiNetwork:
-    "https://plus.unsplash.com/premium_photo-1764691402272-da10f0911e9e?auto=format&fit=crop&w=960&h=400&q=80",
-  aiServers:
-    "https://plus.unsplash.com/premium_photo-1740363268539-cd9093c3b5d1?auto=format&fit=crop&w=960&h=400&q=80",
-  aiCircuit:
-    "https://plus.unsplash.com/premium_photo-1683121710572-7723bd2e235d?auto=format&fit=crop&w=960&h=400&q=80",
-  aiRack:
-    "https://images.unsplash.com/photo-1506399558188-acca6f8cbf41?auto=format&fit=crop&w=960&h=400&q=80",
-  aiChip:
-    "https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=960&h=400&q=80",
-  cryptoChart:
-    "https://images.unsplash.com/photo-1590283603385-17ffb3a7f29f?auto=format&fit=crop&w=960&h=400&q=80",
-  bitcoinDesk:
-    "https://images.unsplash.com/photo-1645068724842-fa57112a77a3?auto=format&fit=crop&w=960&h=400&q=80",
-  cryptoCandles:
-    "https://images.unsplash.com/photo-1589560989620-61bf48e97abb?auto=format&fit=crop&w=960&h=400&q=80",
-  orderflowTerminal:
-    "https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?auto=format&fit=crop&w=960&h=400&q=80",
-  blockchainLedger:
-    "https://images.unsplash.com/photo-1639762681485-074b7f938ba0?auto=format&fit=crop&w=960&h=400&q=80",
-  goldReserve:
-    "https://plus.unsplash.com/premium_photo-1683122042555-e2ac5f67f77d?auto=format&fit=crop&w=960&h=400&q=80",
-  goldVault:
-    "https://plus.unsplash.com/premium_photo-1754340604590-5a1705aa565f?auto=format&fit=crop&w=960&h=400&q=80",
-  financialTowers:
-    "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=960&h=400&q=80",
-  bullionBars:
-    "https://images.unsplash.com/photo-1610375461246-83df859d849d?auto=format&fit=crop&w=960&h=400&q=80",
-  treasuryVault:
-    "https://plus.unsplash.com/premium_photo-1754297916183-20562f91a5c9?auto=format&fit=crop&w=960&h=400&q=80",
-  steelVaultDoor:
-    "https://plus.unsplash.com/premium_photo-1672423156257-9a2bc5e1f480?auto=format&fit=crop&w=960&h=400&q=80",
-  digitalSettlement:
-    "https://images.unsplash.com/photo-1563986768609-322da13575f3?auto=format&fit=crop&w=960&h=400&q=80",
-  treasuryAnalytics:
-    "https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=960&h=400&q=80",
+const EDITORIAL_POOL = {
+  featuredMarkets: EDITORIAL_IMAGES.featuredMarkets,
+  cryptoBtc: EDITORIAL_IMAGES.cryptoBtc,
+  stocksEquities: EDITORIAL_IMAGES.stocksEquities,
+  economyFed: EDITORIAL_IMAGES.economyFed,
+  investingTech: EDITORIAL_IMAGES.investingTech,
 } as const;
 
 const LEGACY_URL_MAP: Record<string, string> = {
-  "/src/assets/images/newsletter_ai_trading_1796914868940.jpg": INTERNET_IMG.aiCluster,
-  "/src/assets/images/newsletter_crypto_world_1796914869011.jpg": INTERNET_IMG.bitcoinDesk,
-  "/src/assets/images/newsletter_wealth_fund_1796914868657.jpg": INTERNET_IMG.goldVault,
-  "/src/assets/images/newsletter_payout_ledger_1796914868994.jpg": INTERNET_IMG.digitalSettlement,
-  "/src/assets/images/newsletter_market_brief_1796914869622.jpg": INTERNET_IMG.orderflowTerminal,
-  "/newsletter/ai-trading.jpg": INTERNET_IMG.aiCluster,
-  "/newsletter/ai-bots.jpg": INTERNET_IMG.aiCircuit,
-  "/newsletter/home-datacenter.jpg": INTERNET_IMG.aiServers,
-  "/newsletter/signals-app.jpg": INTERNET_IMG.aiNetwork,
-  "/newsletter/crypto-world.jpg": INTERNET_IMG.bitcoinDesk,
-  "/newsletter/home-markets.jpg": INTERNET_IMG.cryptoChart,
-  "/newsletter/hero-trading.jpg": INTERNET_IMG.orderflowTerminal,
-  "/newsletter/copy-traders.jpg": INTERNET_IMG.cryptoCandles,
-  "/newsletter/wealth-fund.jpg": INTERNET_IMG.goldVault,
-  "/newsletter/gold-mining.jpg": INTERNET_IMG.bullionBars,
-  "/newsletter/mining-farm.jpg": INTERNET_IMG.aiRack,
-  "/newsletter/home-hero-nyc.jpg": INTERNET_IMG.financialTowers,
-  "/newsletter/payout-ledger.jpg": INTERNET_IMG.digitalSettlement,
-  "/newsletter/security.jpg": INTERNET_IMG.steelVaultDoor,
-  "/newsletter/home-analysts.jpg": INTERNET_IMG.treasuryAnalytics,
-  "/newsletter/market-brief.jpg": INTERNET_IMG.blockchainLedger,
+  "/src/assets/images/newsletter_ai_trading_1796914868940.jpg": EDITORIAL_POOL.investingTech,
+  "/src/assets/images/newsletter_crypto_world_1796914869011.jpg": EDITORIAL_POOL.cryptoBtc,
+  "/src/assets/images/newsletter_wealth_fund_1796914868657.jpg": EDITORIAL_POOL.featuredMarkets,
+  "/src/assets/images/newsletter_payout_ledger_1796914868994.jpg": EDITORIAL_POOL.economyFed,
+  "/src/assets/images/newsletter_market_brief_1796914869622.jpg": EDITORIAL_POOL.stocksEquities,
+  "/newsletter/ai-trading.jpg": EDITORIAL_POOL.investingTech,
+  "/newsletter/ai-bots.jpg": EDITORIAL_POOL.investingTech,
+  "/newsletter/home-datacenter.jpg": EDITORIAL_POOL.investingTech,
+  "/newsletter/signals-app.jpg": EDITORIAL_POOL.investingTech,
+  "/newsletter/crypto-world.jpg": EDITORIAL_POOL.cryptoBtc,
+  "/newsletter/home-markets.jpg": EDITORIAL_POOL.stocksEquities,
+  "/newsletter/hero-trading.jpg": EDITORIAL_POOL.featuredMarkets,
+  "/newsletter/copy-traders.jpg": EDITORIAL_POOL.stocksEquities,
+  "/newsletter/wealth-fund.jpg": EDITORIAL_POOL.featuredMarkets,
+  "/newsletter/gold-mining.jpg": EDITORIAL_POOL.economyFed,
+  "/newsletter/mining-farm.jpg": EDITORIAL_POOL.cryptoBtc,
+  "/newsletter/home-hero-nyc.jpg": EDITORIAL_POOL.economyFed,
+  "/newsletter/payout-ledger.jpg": EDITORIAL_POOL.economyFed,
+  "/newsletter/security.jpg": EDITORIAL_POOL.economyFed,
+  "/newsletter/home-analysts.jpg": EDITORIAL_POOL.featuredMarkets,
+  "/newsletter/market-brief.jpg": EDITORIAL_POOL.stocksEquities,
 };
 
 export function normalizeNewsletterImageUrl(url: string): string {
-  const trimmed = url.trim();
-  const mapped = LEGACY_URL_MAP[trimmed] ?? trimmed;
+  const trimmed = (url || "").trim();
+  if (!trimmed) return EDITORIAL_POOL.featuredMarkets;
+  if (LEGACY_URL_MAP[trimmed]) return LEGACY_URL_MAP[trimmed]!;
   if (
-    (mapped.includes("images.unsplash.com/") ||
-      mapped.includes("plus.unsplash.com/")) &&
-    mapped.includes("w=1200")
+    trimmed.includes("images.unsplash.com/") ||
+    trimmed.includes("plus.unsplash.com/")
   ) {
-    return mapped.replace("w=1200", "w=960&h=400");
+    if (trimmed.includes("164506") || trimmed.includes("163976") || trimmed.includes("158956")) {
+      return EDITORIAL_POOL.cryptoBtc;
+    }
+    if (trimmed.includes("159028") || trimmed.includes("161197")) {
+      return EDITORIAL_POOL.stocksEquities;
+    }
+    if (trimmed.includes("148640") || trimmed.includes("156398") || trimmed.includes("167242")) {
+      return EDITORIAL_POOL.economyFed;
+    }
+    return EDITORIAL_POOL.investingTech;
   }
-  return mapped;
+  return trimmed;
 }
 
 export const NEWSLETTER_ASSET_LIBRARY: NewsletterAsset[] = [
   {
-    url: INTERNET_IMG.aiCluster,
-    label: "AI Compute Cluster",
-    caption: "High-throughput AI server aisle executing quantitative inference and order routing.",
-    category: "ai_systems",
-  },
-  {
-    url: INTERNET_IMG.aiNetwork,
-    label: "Neural Mesh Fabric",
-    caption: "Low-latency telemetry nodes synchronizing live spot and perpetual market signals.",
-    category: "ai_systems",
-  },
-  {
-    url: INTERNET_IMG.aiServers,
-    label: "Co-Located Data Center",
-    caption: "Enterprise server corridor powering automated execution 24/7.",
-    category: "ai_systems",
-  },
-  {
-    url: INTERNET_IMG.aiCircuit,
-    label: "Neural Processor Core",
-    caption: "Dedicated hardware logic running multi-horizon risk and drawdown calibration.",
-    category: "ai_systems",
-  },
-  {
-    url: INTERNET_IMG.aiRack,
-    label: "GPU Server Infrastructure",
-    caption: "Redundant server racks supporting cross-venue algorithmic trading workloads.",
-    category: "ai_systems",
-  },
-  {
-    url: INTERNET_IMG.bitcoinDesk,
-    label: "Bitcoin Market Liquidity",
-    caption: "Physical and digital Bitcoin reserves anchored against live institutional chart action.",
-    category: "world_crypto",
-  },
-  {
-    url: INTERNET_IMG.cryptoChart,
-    label: "BTC Price Terminal",
-    caption: "Real-time BTC/USD candlestick depth monitored across global liquidity venues.",
-    category: "world_crypto",
-  },
-  {
-    url: INTERNET_IMG.cryptoCandles,
-    label: "Crypto Candlestick Feed",
-    caption: "Multi-session cryptocurrency trend tracking across Asian, EU, and US desks.",
-    category: "world_crypto",
-  },
-  {
-    url: INTERNET_IMG.orderflowTerminal,
-    label: "Multi-Asset Orderflow",
-    caption: "Live global market structure and institutional equity-crypto correlation flows.",
-    category: "world_crypto",
-  },
-  {
-    url: INTERNET_IMG.blockchainLedger,
-    label: "Distributed Ledger Rail",
-    caption: "Cross-chain digital asset settlement architecture and validator liquidity.",
-    category: "world_crypto",
-  },
-  {
-    url: INTERNET_IMG.goldVault,
-    label: "Institutional Bullion Vault",
-    caption: "Audited gold bullion reserves supporting diversified institutional capital mandates.",
-    category: "huge_investment",
-  },
-  {
-    url: INTERNET_IMG.goldReserve,
-    label: "Gold Reserve Holdings",
-    caption: "Hard-asset bullion allocation paired with algorithmic digital-asset strategies.",
-    category: "huge_investment",
-  },
-  {
-    url: INTERNET_IMG.bullionBars,
-    label: "Refined Gold Bars",
-    caption: "Certified investment-grade gold bars backing commodity yield tranches.",
-    category: "huge_investment",
-  },
-  {
-    url: INTERNET_IMG.financialTowers,
-    label: "Global Capital Center",
-    caption: "Institutional asset coverage across major international financial districts.",
-    category: "huge_investment",
-  },
-  {
-    url: INTERNET_IMG.treasuryVault,
-    label: "Treasury Liquidity Reserve",
-    caption: "Dedicated reserve liquidity pool supporting scheduled member withdrawals.",
-    category: "withdrawals",
-  },
-  {
-    url: INTERNET_IMG.steelVaultDoor,
-    label: "Cold Custody Vault",
-    caption: "Multi-signature custody and security verification protecting every payout.",
-    category: "withdrawals",
-  },
-  {
-    url: INTERNET_IMG.digitalSettlement,
-    label: "Global Payment Settlement",
-    caption: "Verified crypto and banking rail disbursements cleared through Treasury Ops.",
-    category: "withdrawals",
-  },
-  {
-    url: INTERNET_IMG.treasuryAnalytics,
-    label: "Treasury Analytics Desk",
-    caption: "Quantitative verification of daily yield accrual and cleared payout batches.",
+    url: EDITORIAL_POOL.featuredMarkets,
+    label: "Global Market Desk",
+    caption: "Institutional financial briefing desk tracking equities, digital assets, and sovereign yields.",
     category: "all",
+  },
+  {
+    url: EDITORIAL_POOL.cryptoBtc,
+    label: "Digital Asset Markets",
+    caption: "Bitcoin, Ethereum, and global digital-asset liquidity flow coverage.",
+    category: "world_crypto",
+  },
+  {
+    url: EDITORIAL_POOL.stocksEquities,
+    label: "Public Equities & Indices",
+    caption: "S&P 500, Nasdaq, and major corporate earnings telemetry.",
+    category: "huge_investment",
+  },
+  {
+    url: EDITORIAL_POOL.economyFed,
+    label: "Central Banks & Macro",
+    caption: "Federal Reserve policy, Treasury yields, and global capital settlements.",
+    category: "withdrawals",
+  },
+  {
+    url: EDITORIAL_POOL.investingTech,
+    label: "AI & Quantitative Tech",
+    caption: "Semiconductor capex, enterprise AI infrastructure, and algorithmic markets.",
+    category: "ai_systems",
   },
 ];
 
@@ -247,106 +233,194 @@ export const NEWSLETTER_CATEGORY_META: Record<
   }
 > = {
   ai_systems: {
-    label: "AI Systems & Execution",
-    shortLabel: "AI Systems",
-    kicker: "VIET AI QUANTITATIVE DISPATCH",
+    label: "Market & AI Briefing",
+    shortLabel: "Market & AI",
+    kicker: "VIET AI DAILY MARKET BRIEFING",
     defaultImages: [
-      INTERNET_IMG.aiCluster,
-      INTERNET_IMG.aiCircuit,
-      INTERNET_IMG.aiServers,
-      INTERNET_IMG.aiNetwork,
-      INTERNET_IMG.cryptoChart,
-      INTERNET_IMG.treasuryAnalytics,
+      EDITORIAL_POOL.featuredMarkets,
+      EDITORIAL_POOL.investingTech,
+      EDITORIAL_POOL.stocksEquities,
     ],
   },
   world_crypto: {
-    label: "World Crypto News",
-    shortLabel: "World Crypto",
-    kicker: "VIET AI GLOBAL DIGITAL ASSETS",
+    label: "Crypto & Digital Assets",
+    shortLabel: "Crypto Brief",
+    kicker: "VIET AI DIGITAL ASSET BRIEF",
     defaultImages: [
-      INTERNET_IMG.bitcoinDesk,
-      INTERNET_IMG.cryptoChart,
-      INTERNET_IMG.orderflowTerminal,
-      INTERNET_IMG.cryptoCandles,
-      INTERNET_IMG.blockchainLedger,
-      INTERNET_IMG.financialTowers,
+      EDITORIAL_POOL.cryptoBtc,
+      EDITORIAL_POOL.featuredMarkets,
+      EDITORIAL_POOL.stocksEquities,
     ],
   },
   huge_investment: {
-    label: "Huge Investment Spotlight",
-    shortLabel: "Huge Investment",
-    kicker: "VIET AI INSTITUTIONAL ALLOCATION",
+    label: "Equities & Capital Markets",
+    shortLabel: "Capital Markets",
+    kicker: "VIET AI EQUITIES & CAPITAL BRIEF",
     defaultImages: [
-      INTERNET_IMG.goldVault,
-      INTERNET_IMG.financialTowers,
-      INTERNET_IMG.goldReserve,
-      INTERNET_IMG.bullionBars,
-      INTERNET_IMG.aiCluster,
-      INTERNET_IMG.treasuryAnalytics,
+      EDITORIAL_POOL.stocksEquities,
+      EDITORIAL_POOL.featuredMarkets,
+      EDITORIAL_POOL.investingTech,
     ],
   },
   withdrawals: {
-    label: "Withdrawals & Payouts",
-    shortLabel: "Withdrawals",
-    kicker: "VIET AI TREASURY SETTLEMENTS",
+    label: "Macro, Economy & Treasury",
+    shortLabel: "Economy & Treasury",
+    kicker: "VIET AI MACRO & TREASURY REPORT",
     defaultImages: [
-      INTERNET_IMG.digitalSettlement,
-      INTERNET_IMG.steelVaultDoor,
-      INTERNET_IMG.treasuryVault,
-      INTERNET_IMG.bitcoinDesk,
-      INTERNET_IMG.treasuryAnalytics,
-      INTERNET_IMG.orderflowTerminal,
+      EDITORIAL_POOL.economyFed,
+      EDITORIAL_POOL.featuredMarkets,
+      EDITORIAL_POOL.cryptoBtc,
     ],
   },
 };
 
-function shuffleArray<T>(list: T[]): T[] {
-  const arr = [...list];
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j]!, arr[i]!];
-  }
-  return arr;
-}
+export const NEWSLETTER_SERVICE_ORDER: NewsletterServiceKey[] = [
+  "aiBots",
+  "copyTrading",
+  "investmentPlans",
+  "mining",
+  "goldMining",
+  "signals",
+];
 
-/**
- * Picks a randomized, mixed editorial selection combining category-relevant scenes
- * with global market, analyst, data center, and vault visuals so every dispatch has fresh varied imagery.
- */
+export const NEWSLETTER_SERVICE_META: Record<
+  NewsletterServiceKey,
+  {
+    label: string;
+    shortLabel: string;
+    kicker: string;
+    category: NewsletterCategory;
+    servicePath: string;
+    actionLabel: string;
+    pickNoun: string;
+    overviewIntro: string;
+    fallbackPick: NewsletterGuidePick;
+  }
+> = {
+  aiBots: {
+    label: "AI Trading Bots",
+    shortLabel: "AI Bots",
+    kicker: "VIET AI AUTOMATED TRADING GUIDE",
+    category: "ai_systems",
+    servicePath: "/ai-bots",
+    actionLabel: "Choose Recommended AI Bot",
+    pickNoun: "AI Bot",
+    overviewIntro:
+      "Deploy algorithmic execution bots directly from your VIET AI account after funding your wallet—built for continuous market monitoring without manual chart watching.",
+    fallbackPick: {
+      name: "Quantum Alpha",
+      subtitle: "Low Risk · 30 Days Cycle",
+      metricA: "+12% Target ROI",
+      metricB: "Min $100",
+      description: "AI-driven momentum bot for major digital asset pairs.",
+    },
+  },
+  copyTrading: {
+    label: "Copy Trading",
+    shortLabel: "Copy Trading",
+    kicker: "VIET AI COPY TRADING GUIDE",
+    category: "huge_investment",
+    servicePath: "/copy-trading",
+    actionLabel: "Mirror Top Copy Trader",
+    pickNoun: "Copy Trader",
+    overviewIntro:
+      "Mirror vetted lead traders proportionally inside your account: fund your balance once and let experienced specialists execute entries and risk controls.",
+    fallbackPick: {
+      name: "Viktor Petrov",
+      subtitle: "HFT Expert · 6 Months Track",
+      metricA: "183% ROI",
+      metricB: "76% Win Rate",
+      description: "Systematic high-frequency specialist with transparent P&L history.",
+    },
+  },
+  investmentPlans: {
+    label: "Investment Plans",
+    shortLabel: "Investment Plans",
+    kicker: "VIET AI PORTFOLIO ALLOCATION GUIDE",
+    category: "huge_investment",
+    servicePath: "/investment-plans",
+    actionLabel: "Open Investment Plans",
+    pickNoun: "Portfolio Plan",
+    overviewIntro:
+      "Structured multi-asset investment tiers designed for scheduled accrual cycles, disciplined lock horizons, and automated portfolio balancing.",
+    fallbackPick: {
+      name: "Pro Portfolio",
+      subtitle: "45 Days Term · Priority Access",
+      metricA: "18% Cycle ROI",
+      metricB: "Min $1,000",
+      description: "Balanced allocation blending AI execution and institutional signals.",
+    },
+  },
+  mining: {
+    label: "Cloud Mining",
+    shortLabel: "Cloud Mining",
+    kicker: "VIET AI CLOUD MINING GUIDE",
+    category: "world_crypto",
+    servicePath: "/mining",
+    actionLabel: "Activate Cloud Mining Rig",
+    pickNoun: "Mining Contract",
+    overviewIntro:
+      "Reserve dedicated ASIC or GPU cluster hashrate through your VIET AI wallet without purchasing hardware, cooling equipment, or managing hosting.",
+    fallbackPick: {
+      name: "Bitcoin ASIC Hash",
+      subtitle: "BTC · 110 TH/s · 90 Days",
+      metricA: "2.1% Daily ROI",
+      metricB: "$1,000 / Unit",
+      description: "Hosted Antminer S19 XP allocation with daily credited rewards.",
+    },
+  },
+  goldMining: {
+    label: "Gold Mining",
+    shortLabel: "Gold Mining",
+    kicker: "VIET AI GOLD VAULT MINING GUIDE",
+    category: "withdrawals",
+    servicePath: "/gold-mining",
+    actionLabel: "Explore Gold Mining Contracts",
+    pickNoun: "Gold Contract",
+    overviewIntro:
+      "Gain structured commodity exposure through hosted physical-gold extraction & refinery shares directly from your VIET AI treasury balance.",
+    fallbackPick: {
+      name: "Gold Reef Extractor",
+      subtitle: "XAU · 2.4 kg/mo · 90 Days",
+      metricA: "2.0% Daily ROI",
+      metricB: "$1,500 / Unit",
+      description: "Hard-rock ball mill production contract denominated in XAU.",
+    },
+  },
+  signals: {
+    label: "Premium Trading Signals",
+    shortLabel: "Trading Signals",
+    kicker: "VIET AI MARKET SIGNALS GUIDE",
+    category: "ai_systems",
+    servicePath: "/signals",
+    actionLabel: "Activate Trading Signals",
+    pickNoun: "Signal Desk",
+    overviewIntro:
+      "Receive verified entry levels, breakout alerts, and analyst execution notes inside your account once you fund your balance and subscribe.",
+    fallbackPick: {
+      name: "Trend Signal",
+      subtitle: "Verified Analyst Desk",
+      metricA: "78.4% Hit Rate",
+      metricB: "$4,000 Access",
+      description: "Real-time breakout notifications with 24/7 analyst desk coverage.",
+    },
+  },
+};
+
 export function pickMixedRandomImages(
   category: NewsletterCategory,
   count = 3,
 ): string[] {
-  const catPool = shuffleArray(
-    NEWSLETTER_ASSET_LIBRARY.filter((a) => a.category === category).map((a) => a.url),
-  );
-  const globalPool = shuffleArray(
-    NEWSLETTER_ASSET_LIBRARY.filter((a) => a.category !== category).map((a) => a.url),
-  );
-
-  // Interleave category photos with wider platform scenes for rich visual variety
-  const mixed: string[] = [];
-  const primary = catPool[0];
-  if (primary) mixed.push(primary);
-
-  let ci = 1;
-  let gi = 0;
-  while (mixed.length < count && (ci < catPool.length || gi < globalPool.length)) {
-    if (gi < globalPool.length && mixed.length < count) {
-      mixed.push(globalPool[gi++]!);
-    }
-    if (ci < catPool.length && mixed.length < count) {
-      mixed.push(catPool[ci++]!);
-    }
-  }
-  return Array.from(new Set(mixed)).slice(0, count);
+  const defaults = NEWSLETTER_CATEGORY_META[category].defaultImages;
+  const rest = Object.values(EDITORIAL_POOL).filter((u) => !defaults.includes(u));
+  return Array.from(new Set([...defaults, ...rest])).slice(0, count);
 }
 
 export function getAssetCaption(url: string): string {
   const norm = normalizeNewsletterImageUrl(url);
   return (
     NEWSLETTER_ASSET_LIBRARY.find((a) => a.url === norm)?.caption ??
-    "VIET AI institutional market desk visual briefing."
+    "VIET AI Market & Editorial Research Desk."
   );
 }
 
@@ -359,12 +433,295 @@ export function formatNewsletterMoney(amount: number): string {
   }).format(safe);
 }
 
+function formatQuotePrice(q: MarketQuote): string {
+  if (q.assetClass === "index") {
+    return q.price.toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+  }
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: q.price < 10 ? 2 : 2,
+    maximumFractionDigits: q.price < 10 ? 3 : 2,
+  }).format(q.price);
+}
+
+function formatCompactUsd(val: number): string {
+  if (!Number.isFinite(val) || val <= 0) return "$—";
+  if (val >= 1e12) return `$${(val / 1e12).toFixed(2)}T`;
+  if (val >= 1e9) return `$${(val / 1e9).toFixed(1)}B`;
+  return formatNewsletterMoney(val);
+}
+
+function computeStrengthPct(change24h: number): number {
+  const mag = Math.min(Math.abs(change24h), 8);
+  return Math.max(18, Math.round(45 + mag * 6.5));
+}
+
+function toNewsletterStory(
+  story: NewsStory,
+  fallbackCat: "crypto" | "stocks" | "investing" | "economy" | "tech",
+): NewsletterNewsStory {
+  const tagMap: Record<string, string> = {
+    crypto: "Digital Assets",
+    stocks: "Equities",
+    investing: "Investing",
+    economy: "Macro & Policy",
+    tech: "Technology",
+  };
+  return {
+    title: story.title,
+    summary: story.summary,
+    url: story.url,
+    source: story.source,
+    image: story.image || editorialImageForCategory(fallbackCat),
+    tag: tagMap[story.category] ?? "Markets",
+  };
+}
+
+/**
+ * Generates a full Sections A-H institutional financial newsletter directly from a live
+ * MarketFeedSnapshot (real CoinGecko prices, Yahoo Finance indices/equities, and verified RSS stories).
+ * Zero fabricated prices or synthetic news.
+ */
+export function buildStructuredNewsletterFromFeed(
+  snapshot: MarketFeedSnapshot,
+  opts?: {
+    category?: NewsletterCategory;
+    hugeAmount?: number;
+    headline?: string;
+    subtitle?: string;
+    topic?: string;
+    autoDaily?: boolean;
+    editionNumber?: string;
+  },
+): Omit<NewsletterItem, "id" | "createdAt" | "status"> {
+  const category: NewsletterCategory = opts?.category ?? "ai_systems";
+  const dateLabel = new Date(snapshot.fetchedAt || Date.now()).toLocaleDateString(
+    "en-US",
+    {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    },
+  );
+  const editionNumber =
+    opts?.editionNumber ||
+    `No. ${Math.max(101, Math.floor(Date.now() / 86_400_000) - 19900)}`;
+
+  const priorityOrder = ["^GSPC", "^IXIC", "^DJI", "BTC", "ETH", "SOL", "NVDA", "GC=F"];
+  const sortedQuotes = [...snapshot.quotes].sort((a, b) => {
+    const ia = priorityOrder.indexOf(a.symbol);
+    const ib = priorityOrder.indexOf(b.symbol);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
+
+  const marketCards: NewsletterMarketCard[] = sortedQuotes.slice(0, 6).map((q) => ({
+    symbol: q.symbol.replace("^", "").replace("=F", ""),
+    name: q.name,
+    price: formatQuotePrice(q),
+    change24h: Number(q.change24h.toFixed(2)),
+    strengthPct: computeStrengthPct(q.change24h),
+  }));
+
+  const cryptoPositive = snapshot.quotes
+    .filter((q) => q.assetClass === "crypto")
+    .filter((q) => q.change24h >= 0).length;
+  const equityPositive = snapshot.quotes
+    .filter((q) => q.assetClass === "index" || q.assetClass === "equity")
+    .filter((q) => q.change24h >= 0).length;
+
+  const capStr = snapshot.cryptoGlobal
+    ? formatCompactUsd(snapshot.cryptoGlobal.totalMarketCapUsd)
+    : undefined;
+  const domStr = snapshot.cryptoGlobal
+    ? `${snapshot.cryptoGlobal.btcDominancePct.toFixed(1)}%`
+    : undefined;
+
+  const btcQuote = snapshot.quotes.find((q) => q.symbol === "BTC");
+  const spQuote = snapshot.quotes.find((q) => q.symbol === "^GSPC");
+
+  const sentimentNote = [
+    spQuote
+      ? `S&P 500 last quoted at ${formatQuotePrice(spQuote)} (${spQuote.change24h >= 0 ? "+" : ""}${spQuote.change24h.toFixed(2)}%).`
+      : null,
+    btcQuote
+      ? `Bitcoin trading near ${formatQuotePrice(btcQuote)} (${btcQuote.change24h >= 0 ? "+" : ""}${btcQuote.change24h.toFixed(2)}% over 24h).`
+      : null,
+    capStr
+      ? `Total digital asset capitalization stands at ${capStr} with ${domStr} BTC dominance.`
+      : null,
+    `Session breadth reflects ${equityPositive} positive equity benchmarks and ${cryptoPositive} advancing top digital assets.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const cryptoStories = snapshot.cryptoStories
+    .slice(0, 4)
+    .map((s) => toNewsletterStory(s, "crypto"));
+  const stockStories = snapshot.stockStories
+    .slice(0, 4)
+    .map((s) => toNewsletterStory(s, "stocks"));
+  const economyStories = snapshot.economyStories
+    .slice(0, 4)
+    .map((s) => toNewsletterStory(s, "economy"));
+  const investingList = snapshot.investingStories.slice(0, 3);
+
+  const lead =
+    snapshot.featuredStory ??
+    snapshot.stockStories[0] ??
+    snapshot.cryptoStories[0] ??
+    snapshot.economyStories[0] ??
+    null;
+
+  const featuredStory: NewsletterFeaturedStory | undefined = lead
+    ? {
+        headline: lead.title,
+        summary: lead.summary,
+        url: lead.url,
+        source: lead.source,
+        image: lead.image || EDITORIAL_POOL.featuredMarkets,
+        ctaLabel: "Read Full Story",
+      }
+    : undefined;
+
+  const fallbackLeadHeadline =
+    opts?.headline?.trim() ||
+    lead?.title ||
+    `Markets Briefing: ${dateLabel} Equities, Digital Assets & Macro Watch`;
+
+  const investingInsights: NewsletterInsightsBlock = {
+    factualContext:
+      investingList[0]?.summary ||
+      "Global capital allocators are weighing central-bank rate trajectories against corporate earnings guidance and regulated crypto spot liquidity.",
+    bullishThemes: [
+      investingList[0]
+        ? `${investingList[0].title} (${investingList[0].source})`
+        : "Enterprise AI infrastructure spending and semiconductor demand continue anchoring large-cap growth indices.",
+      btcQuote && btcQuote.change24h >= 0
+        ? `Spot digital-asset liquidity shows positive 24h momentum led by BTC (${formatQuotePrice(btcQuote)}).`
+        : "Institutional custody rails and tokenized Treasury instruments continue gaining enterprise adoption.",
+    ],
+    riskWatch: [
+      economyStories[0]
+        ? `${economyStories[0].title} (${economyStories[0].source})`
+        : "Persistent Treasury yield volatility and inflation prints remain primary macro catalysts for valuation multiples.",
+      "Elevated intraday dispersion across leveraged derivatives warrants disciplined position sizing; past performance does not guarantee future results.",
+    ],
+    emergingThemes: investingList[1]?.title,
+  };
+
+  const highlightLabel = btcQuote
+    ? "BTC / S&P 500 Snapshot"
+    : capStr
+      ? "Global Crypto Cap"
+      : "Edition";
+  const highlightValue =
+    btcQuote && spQuote
+      ? `${formatQuotePrice(btcQuote)} · ${formatQuotePrice(spQuote)}`
+      : capStr || editionNumber;
+
+  const sections: NewsletterSection[] = [
+    {
+      heading: "Daily Market Overview",
+      body: sentimentNote,
+      image: EDITORIAL_POOL.featuredMarkets,
+      caption: "Multi-asset market snapshot across global equities, commodities, and digital assets.",
+    },
+    ...(cryptoStories.length > 0
+      ? [
+          {
+            heading: "Top Crypto & Digital Asset News",
+            body: cryptoStories
+              .map((c) => `${c.title} (${c.source})\n${c.summary}`)
+              .join("\n\n"),
+            image: EDITORIAL_POOL.cryptoBtc,
+            caption: "Live digital asset coverage sourced from institutional RSS feeds.",
+          },
+        ]
+      : []),
+    ...(stockStories.length > 0
+      ? [
+          {
+            heading: "Stock Market & Public Companies",
+            body: stockStories
+              .map((s) => `${s.title} (${s.source})\n${s.summary}`)
+              .join("\n\n"),
+            image: EDITORIAL_POOL.stocksEquities,
+            caption: "Equity benchmarks, corporate announcements, and technology developments.",
+          },
+        ]
+      : []),
+    ...(economyStories.length > 0
+      ? [
+          {
+            heading: "Global Business & Economic Policy",
+            body: economyStories
+              .map((e) => `${e.title} (${e.source})\n${e.summary}`)
+              .join("\n\n"),
+            image: EDITORIAL_POOL.economyFed,
+            caption: "Macroeconomic policy, interest rates, and cross-border capital flows.",
+          },
+        ]
+      : []),
+  ];
+
+  const images = [
+    featuredStory?.image || EDITORIAL_POOL.featuredMarkets,
+    EDITORIAL_POOL.cryptoBtc,
+    EDITORIAL_POOL.stocksEquities,
+  ];
+
+  const subtitle =
+    opts?.subtitle?.trim() ||
+    `VIET AI Morning Market Brief · ${editionNumber} · ${dateLabel}`;
+
+  const summary =
+    lead?.summary ||
+    sentimentNote ||
+    "Daily institutional coverage across global equities, digital assets, macroeconomic policy, and capital markets.";
+
+  return {
+    category,
+    editionNumber,
+    headline: fallbackLeadHeadline,
+    subtitle,
+    summary,
+    body: sections.map((s) => `## ${s.heading}\n${s.body}`).join("\n\n"),
+    sections,
+    marketOverview: {
+      globalCryptoCap: capStr,
+      globalCryptoChange: snapshot.cryptoGlobal?.marketCapChange24hPct,
+      btcDominance: domStr,
+      sentimentNote,
+      cards: marketCards,
+    },
+    featuredStory,
+    cryptoNews: cryptoStories,
+    stockNews: stockStories,
+    investingInsights,
+    economyNews: economyStories,
+    readTime: "5 min read",
+    highlightLabel,
+    highlightValue,
+    images,
+    autoDaily: opts?.autoDaily,
+  };
+}
+
 export function buildNewsletterEmailProps(
   item: NewsletterItem,
   options?: {
     approvalMode?: boolean;
     baseUrl?: string;
     resolveUrl?: (url: string) => string;
+    newsletterId?: string;
+    subscriberId?: string;
+    unsubscribeUrl?: string;
+    trackingPixelUrl?: string;
   },
 ) {
   const meta = NEWSLETTER_CATEGORY_META[item.category];
@@ -376,6 +733,16 @@ export function buildNewsletterEmailProps(
     return `${baseUrl}${norm.startsWith("/") ? norm : `/${norm}`}`;
   };
 
+  const trackClickUrl = (targetUrl: string) => {
+    if (!targetUrl) return `${baseUrl}/newsletter`;
+    if (options?.newsletterId && options?.subscriberId) {
+      return `${baseUrl}/api/newsletter-track?type=click&nid=${encodeURIComponent(
+        options.newsletterId,
+      )}&sid=${encodeURIComponent(options.subscriberId)}&url=${encodeURIComponent(targetUrl)}`;
+    }
+    return targetUrl;
+  };
+
   const resolvedPool = (
     item.images && item.images.length > 0
       ? item.images
@@ -385,7 +752,8 @@ export function buildNewsletterEmailProps(
     .slice(0, 3);
 
   const sections = parseNewsletterSections({ ...item, images: resolvedPool });
-  const heroRaw = resolvedPool[0] ?? INTERNET_IMG.aiCluster;
+  const heroRaw =
+    item.featuredStory?.image || resolvedPool[0] || EDITORIAL_POOL.featuredMarkets;
   const heroImage = toUrl(heroRaw);
   const heroCaption = getAssetCaption(heroRaw);
 
@@ -397,28 +765,97 @@ export function buildNewsletterEmailProps(
   }));
 
   const approvalMode = options?.approvalMode ?? false;
+  const readOnlineUrl = `${baseUrl}/newsletter${
+    item.id && item.id !== "draft" ? `?issue=${encodeURIComponent(item.id)}` : ""
+  }`;
+
+  const cryptoNews = (item.cryptoNews ?? []).map((s) => ({
+    ...s,
+    image: s.image ? toUrl(s.image) : toUrl(EDITORIAL_POOL.cryptoBtc),
+    url: trackClickUrl(s.url),
+  }));
+
+  const stockNews = (item.stockNews ?? []).map((s) => ({
+    ...s,
+    image: s.image ? toUrl(s.image) : toUrl(EDITORIAL_POOL.stocksEquities),
+    url: trackClickUrl(s.url),
+  }));
+
+  const economyNews = (item.economyNews ?? []).map((s) => ({
+    ...s,
+    image: s.image ? toUrl(s.image) : toUrl(EDITORIAL_POOL.economyFed),
+    url: trackClickUrl(s.url),
+  }));
+
+  const featuredStory = item.featuredStory
+    ? {
+        ...item.featuredStory,
+        image: toUrl(item.featuredStory.image || EDITORIAL_POOL.featuredMarkets),
+        url: trackClickUrl(item.featuredStory.url),
+      }
+    : undefined;
+
+  const investingGuide = item.investingGuide
+    ? {
+        ...item.investingGuide,
+        depositUrl: trackClickUrl(
+          `${baseUrl}${item.investingGuide.depositPath || "/deposit"}`,
+        ),
+        serviceUrl: trackClickUrl(
+          `${baseUrl}${item.investingGuide.servicePath || "/dashboard"}`,
+        ),
+      }
+    : undefined;
+
+  const serviceMeta = investingGuide
+    ? NEWSLETTER_SERVICE_META[investingGuide.serviceKey]
+    : undefined;
+
+  const defaultCtaLabel = approvalMode
+    ? "Review & Approve in Admin"
+    : investingGuide
+      ? `Deposit & Open ${investingGuide.serviceLabel}`
+      : "Read Online & Archive";
+
+  const defaultCtaUrl = approvalMode
+    ? `${baseUrl}/admin`
+    : investingGuide?.serviceUrl || readOnlineUrl;
 
   return {
-    kicker: meta.kicker,
-    categoryLabel: meta.label,
+    kicker: serviceMeta?.kicker || meta.kicker,
+    categoryLabel: investingGuide ? `${investingGuide.serviceLabel} Guide` : meta.label,
+    editionNumber: item.editionNumber,
     headline: item.headline,
     subtitle: item.subtitle,
     summary: item.summary,
     dateLabel: new Date(item.approvedAt ?? item.createdAt).toLocaleDateString("en-US", {
+      weekday: "short",
       month: "short",
       day: "numeric",
       year: "numeric",
     }),
-    readTime: item.readTime || "6 min read",
+    readTime: item.readTime || "5 min read",
     highlightLabel: item.highlightLabel,
     highlightValue: item.highlightValue,
     heroImage,
     heroCaption,
+    marketOverview: item.marketOverview,
+    featuredStory,
+    investingGuide,
+    cryptoNews,
+    stockNews,
+    investingInsights: item.investingInsights,
+    economyNews,
     sections: emailSections,
-    galleryImages: [],
     approvalMode,
-    ctaLabel: approvalMode ? "Review & Approve in Admin" : "Open VIET AI Platform",
-    ctaUrl: approvalMode ? `${baseUrl}/admin` : `${baseUrl}/dashboard`,
+    readOnlineUrl,
+    websiteUrl: baseUrl,
+    archiveUrl: `${baseUrl}/newsletter`,
+    privacyUrl: `${baseUrl}/privacy`,
+    unsubscribeUrl: options?.unsubscribeUrl || `${baseUrl}/newsletter?unsubscribe=manage`,
+    trackingPixelUrl: options?.trackingPixelUrl,
+    ctaLabel: defaultCtaLabel,
+    ctaUrl: defaultCtaUrl,
   };
 }
 
@@ -432,14 +869,9 @@ export function attachMixedImagesToSections(
     normalized.length >= 2
       ? normalized
       : Array.from(
-          new Set([
-            ...normalized,
-            ...pickMixedRandomImages(category, 3),
-          ]),
+          new Set([...normalized, ...pickMixedRandomImages(category, 3)]),
         );
 
-  // Restrained editorial rhythm: place inline figures ONLY on key mid-article sections
-  // (section index 1 and 3, max 2 inline images) so the hero + inline visuals never exceed 3 images total.
   const inlineSlots = [pool[1], pool[2]].filter(Boolean);
   let slotCursor = 0;
 
@@ -466,10 +898,6 @@ export function attachMixedImagesToSections(
   });
 }
 
-/**
- * Ensures any NewsletterItem (preset, AI-generated, custom edited, or legacy) exposes structured
- * multi-section journalism with restrained, balanced inline visuals.
- */
 export function parseNewsletterSections(item: NewsletterItem): NewsletterSection[] {
   const images =
     item.images && item.images.length > 0
@@ -480,25 +908,27 @@ export function parseNewsletterSections(item: NewsletterItem): NewsletterSection
     return attachMixedImagesToSections(item.sections, images, item.category);
   }
 
-  const chunks = item.body
+  const chunks = (item.body || "")
     .split(/\n{2,}/)
     .map((c) => c.trim())
     .filter(Boolean);
 
   if (chunks.length === 0) {
-    return buildBrandedNewsletterDraft({
-      category: item.category,
-      images,
-    }).sections ?? [];
+    return (
+      buildBrandedNewsletterDraft({
+        category: item.category,
+        images,
+      }).sections ?? []
+    );
   }
 
   const parsed: NewsletterSection[] = [];
   const defaultTitles = [
-    "Executive Briefing & Desk Summary",
-    "Global Liquidity & Order-Book Analysis",
-    "Algorithmic Risk & Strategy Allocation",
-    "Infrastructure, Custody & Yield Controls",
-    "Settlement Operations & Forward Outlook",
+    "Executive Briefing & Market Summary",
+    "Global Liquidity & Index Positioning",
+    "Digital Assets & Institutional Flows",
+    "Macro Policy & Fixed-Income Watch",
+    "Risk Management & Session Outlook",
   ];
 
   let idx = 0;
@@ -540,7 +970,6 @@ export function buildBrandedNewsletterDraft(input: {
   images?: string[];
   autoDaily?: boolean;
 }): Omit<NewsletterItem, "id" | "createdAt" | "status"> {
-  const meta = NEWSLETTER_CATEGORY_META[input.category];
   const dateLabel = new Date().toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
@@ -564,124 +993,92 @@ export function buildBrandedNewsletterDraft(input: {
     }
   > = {
     ai_systems: {
-      headline: `VIET AI Neural Engine v4.8 Expands Cross-Venue Liquidity Capture & Execution Precision`,
-      subtitle: `Daily Quantitative Intelligence & Execution Research · ${dateLabel}`,
-      readTime: "6 min read",
+      headline: `AI Infrastructure, Semiconductor Capex & Algorithmic Market Structure`,
+      subtitle: `Daily Quantitative Intelligence & Technology Research · ${dateLabel}`,
+      readTime: "5 min read",
       summary:
-        "Our multi-horizon algorithmic execution cluster completed latency compression upgrades across BTC, ETH, gold, and FX liquidity venues, lifting net risk-adjusted fill efficiency and trimming slippage across all member accounts.",
-      highlightLabel: "24h Execution Uptime",
-      highlightValue: "99.98%",
+        "Institutional technology desks continue evaluating compute capital expenditure, cloud hyperscaler margins, and algorithmic cross-venue liquidity dispersion.",
+      highlightLabel: "Desk Coverage",
+      highlightValue: "Global Tech & Markets",
       sections: [
         {
-          heading: "01. Neural Engine Calibration Across 14 Institutional Liquidity Venues",
-          body: "Over the past 24-hour cycle, VIET AI quantitative infrastructure completed an end-to-end calibration pass spanning 14 deep-liquidity spot and derivative venues. Order-routing latency during overlapping London and New York cash sessions dropped by 18.4 milliseconds on average, allowing automated bots to capture micro-spread imbalances before high-frequency market makers re-price top-of-book depth.\n\nCrucially, this upgrade operates transparently beneath every active Quantum Alpha, Arbitrage Core, and Momentum Neural deployment—requiring zero manual restarts from account holders.",
+          heading: "01. Hyperscaler Compute Demand & Semiconductor Supply",
+          body: "Enterprise software and semiconductor earnings guidance remain anchored by multi-year data-center expansion commitments across North America, Europe, and Asia-Pacific.\n\nAnalysts continue separating realized recurring cloud revenue from speculative capex guidance as quarterly reporting unfolds.",
         },
         {
-          heading: "02. Volatility-Weighted Position Sizing & Drawdown Guardrails",
-          body: "Macro cross-currents continue to compress intraday correlation between equities, gold bullion, and major digital assets. To protect principal while compounding daily returns, VIET AI adaptive volatility engines dynamically widen or tighten per-trade exposure caps based on 15-minute realized variance and perpetual funding spreads.\n\nWhen sudden macro releases trigger liquidity gaps, automated circuit breakers immediately shift active bots into delta-neutral hedging posture until spread stability returns.",
+          heading: "02. Cross-Asset Volatility & Execution Liquidity",
+          body: "Co-located algorithmic desks adjust position sizing continuously around major CPI, payroll, and central-bank announcements to limit spread slippage across equity indices and digital assets.",
         },
         {
-          heading: "03. Copy-Trading Synchronisation & Lead Strategist Telemetry",
-          body: "Alongside autonomous AI bots, verified human-supervised copy trading desks achieved a strong positive Sharpe progression this week. Order mirroring now propagates position adjustments in sub-second intervals so follower accounts receive closely aligned entry and exit levels without queue slippage.\n\nAdministrators and members can inspect live daily PnL progression, capital allocation, and active lock terms directly within the Copy Trading and Portfolio command panels.",
-        },
-        {
-          heading: "04. Hardware Infrastructure & Distributed Inference Cluster",
-          body: "Behind the trading interface, our co-located GPU compute fabric processes millions of tick updates per minute across BTC/USDT, ETH/USDT, XAU/USD, and G10 FX benchmarks. Dual-redundant telemetry pipelines confirm unbroken 99.98% execution uptime across primary and disaster-recovery clusters.\n\nThis uninterrupted compute uptime ensures trailing take-profit orders and hedge ratios remain enforced around the clock.",
-        },
-        {
-          heading: "05. Member Portfolio Action Notes & Forward Session Outlook",
-          body: "Heading into the upcoming global session, directional conviction remains strongest across structured quantitative strategies pairing spot BTC liquidity with gold hedge exposures. Members maintaining active services through their designated minimum lock term retain 100% of accrued yield upon profit settlement.\n\nTo expand or diversify existing bot capital, review open slots under AI Trading Bots or explore managed tiers in Investment Plans.",
+          heading: "03. Portfolio Discipline & Risk Controls",
+          body: "Balanced capital allocation pairs liquid benchmark indices with disciplined drawdown guardrails rather than concentrated single-theme leverage.",
         },
       ],
     },
     world_crypto: {
-      headline: `Global Crypto Institutional Inflows Accelerate Across Regulated Custody & Spot Rails`,
+      headline: `Global Crypto Markets: Institutional Spot Liquidity & Multi-Chain Settlement`,
       subtitle: `World Digital Assets & Macro Liquidity Brief · ${dateLabel}`,
-      readTime: "7 min read",
+      readTime: "5 min read",
       summary:
-        "Sovereign wealth desks, ETF liquidity providers, and multi-chain corporate treasuries expanded Bitcoin and Ethereum settlement volumes across Asian, European, and North American trading desks over the past session.",
-      highlightLabel: "Global Liquidity Flow",
-      highlightValue: "+$4.8B / 24h",
+        "Institutional allocators, spot ETF liquidity desks, and regulated custody providers review Bitcoin and Ethereum market depth alongside macro rate expectations.",
+      highlightLabel: "Coverage Focus",
+      highlightValue: "BTC · ETH · Global Flows",
       sections: [
         {
-          heading: "01. Sovereign & ETF Spot Absorption Tightens Exchange Supply",
-          body: "Cross-exchange Bitcoin order books recorded sustained net spot outflows into qualified cold custody over the last 24 hours as institutional allocators absorbed available supply ahead of quarterly derivative settlements. Net inflows into structured crypto mandates outpaced short-term leveraged liquidations by a wide margin, reinforcing constructive support across major currency pairs.\n\nRather than chasing illiquid breakout spikes, institutional desks increasingly deploy time-weighted algorithmic slicing—mirroring the exact execution philosophy engineered inside VIET AI automated desks.",
+          heading: "01. Spot Custody & Institutional Flow Trends",
+          body: "Regulated spot custody infrastructure and exchange order-book depth remain central drivers of Bitcoin and Ethereum price discovery across Asian, European, and US sessions.",
         },
         {
-          heading: "02. Ethereum Settlement Velocity & Multi-Chain Stablecoin Circulation",
-          body: "On-chain data across Ethereum Layer-1 and major settlement rollups points to rising active validator participation paired with expanding institutional stablecoin velocity. USDT and USDC cross-venue settlement throughput strengthened across Singapore and European liquidity desks, indicating fresh dry powder rotating into yield-generating digital strategies.\n\nAt VIET AI, multi-network wallet infrastructure supports instant asset tracking across BTC, ETH, USDT, SOL, BNB, and additional supported vaults.",
+          heading: "02. Stablecoin Settlement Velocity",
+          body: "Cross-border stablecoin circulation continues serving as the primary liquidity bridge between fiat banking rails and on-chain settlement networks.",
         },
         {
-          heading: "03. Macro Cross-Asset Positioning: Digital Assets Meet Bullion",
-          body: "With sovereign debt yields fluctuating across major economies, portfolio managers are pairing digital-asset growth exposure with physical-backed commodities such as gold to stabilize net portfolio volatility. Cross-correlation modeling shows blended crypto + gold allocations consistently outperforming single-asset exposure on a risk-adjusted basis.\n\nMembers can combine digital asset bots with audited Gold Mining contracts inside a unified dashboard balance.",
-        },
-        {
-          heading: "04. Hashrate Expansion & Cloud Compute Economics",
-          body: "Global Bitcoin network difficulty continues trending higher as industrial hydro-cooled mining campuses deploy next-generation silicon. Rather than bearing hardware logistics, hosting tariffs, or facility maintenance overhead personally, VIET AI Cloud Mining members lock deterministic daily payout schedules backed by active infrastructure pools.",
-        },
-        {
-          heading: "05. Risk Desk Guidance & Next 48-Hour Catalysts",
-          body: "Desk strategists recommend keeping diversified exposure balanced across algorithmic arbitrage bots, vetted copy traders, and liquid vault reserves ahead of upcoming macro liquidity windows. Active members with verified profiles retain uninterrupted access to cross-rail deposits and scheduled settlements.",
+          heading: "03. Regulatory & Risk Outlook",
+          body: "Jurisdictional licensing clarity in Europe, Asia, and North America shapes institutional onboarding while volatility risk management remains paramount.",
         },
       ],
     },
     huge_investment: {
-      headline: `New ${hugeAmt} Institutional Mandate Deployed Across VIET AI Multi-Engine Yield Lines`,
-      subtitle: `Private Capital Allocation & Mandate Dispatch · ${dateLabel}`,
-      readTime: "6 min read",
-      summary: `A landmark ${hugeAmt} multi-tranche institutional allocation has been deployed across VIET AI Quantum Bots, audited Gold Extraction lines, Cloud Hashrate infrastructure, and Premier Investment Portfolios.`,
-      highlightLabel: "Mandate Capital Allocated",
+      headline: `Capital Markets Spotlight: ${hugeAmt} Multi-Asset Mandate & Equity Flows`,
+      subtitle: `Institutional Allocation & Public Markets Brief · ${dateLabel}`,
+      readTime: "5 min read",
+      summary: `Institutional capital rotation across global equities, real assets, and quantitative mandates highlights disciplined diversification across a ${hugeAmt} benchmark framework.`,
+      highlightLabel: "Reference Allocation",
       highlightValue: hugeAmt,
       sections: [
         {
-          heading: `01. Inside Today's ${hugeAmt} Multi-Tranche Capital Deployment`,
-          body: `Institutional demand for disciplined, algorithmic digital-asset and commodity yield reached a fresh milestone today with the deployment of a ${hugeAmt} multi-tranche capital mandate onto the VIET AI execution architecture. Executed via phased liquidity slices to ensure zero market impact, the allocation blends high-frequency quantitative trading with real-world bullion production and industrial mining capacity.\n\nPrivate wealth desks increasingly favor transparent telemetry, verifiable settlement rails, and diversified yield engines over passive idle balances.`,
+          heading: "01. Multi-Asset Portfolio Construction",
+          body: `Allocating capital across liquid public equities, commodities, and hedged digital strategies balances growth participation against macro rate volatility.`,
         },
         {
-          heading: "02. 40% Allocation to Algorithmic AI Spot & Cross-Venue Arbitrage",
-          body: "Forty percent of the mandate capital was routed directly into non-directional and trend-adaptive AI Trading Bots operating across BTC, ETH, and major FX pairs. Using dynamic risk limits and strict stop-loss enforcement, algorithmic engines generate steady daily accrual while insulating principal from sudden single-venue shocks.\n\nIdentical bot engines remain open for active member subscriptions right from the AI Bots workspace.",
+          heading: "02. Corporate Earnings & Balance Sheet Quality",
+          body: "Institutional fund flows continue rewarding free-cash-flow resilience, modest net leverage, and transparent shareholder capital returns.",
         },
         {
-          heading: "03. 35% Allocation to Audited Gold Mining & Bullion Contracts",
-          body: "To anchor long-horizon portfolio stability, thirty-five percent of the mandate entered verified Gold Mining extraction and refinery agreements. Gold allocations provide a tangible real-asset counterweight during currency fluctuations and generate predictable contract yields over their active duration.\n\nCombined with industrial ASIC crypto hashrate contracts, commodities continue to serve as a cornerstone hedge for institutional treasuries.",
-        },
-        {
-          heading: "04. 25% Allocation to Verified Top-Tier Copy Trading Strategists",
-          body: "The remaining quarter was allocated proportionally across vetted senior copy-trading managers maintaining verified multi-quarter track records, disciplined win rates, and capped drawdown thresholds. Automated position synchronization ensures capital follows top desks seamlessly.",
-        },
-        {
-          heading: "05. Member Access to Identical Institutional Execution Tiers",
-          body: "Unlike closed legacy funds that restrict institutional infrastructure to nine-figure accounts, VIET AI surfaces the exact same AI execution nodes, copy-trading managers, gold contracts, and managed investment plans to verified platform members.\n\nReview your active lock schedules and compounding projections under Investment Plans and Portfolio Analytics.",
+          heading: "03. Risk Watch & Diversification",
+          body: "Concentrated single-sector bets face sharper drawdowns during rate repricing windows; broad asset-class balance supports steadier risk-adjusted compounding.",
         },
       ],
     },
     withdrawals: {
-      headline: `Daily Treasury Payout Batch of ${payoutAmt} Cleared Across Crypto & Bank Settlement Rails`,
-      subtitle: `VIET AI Withdrawals, Custody & Liquidity Report · ${dateLabel}`,
-      readTime: "6 min read",
-      summary: `Treasury operations settled ${payoutAmt} in verified member profit withdrawals and matured principal redemptions across USDT TRC20/ERC20, Bitcoin, Ethereum, and global institutional wire corridors on schedule.`,
-      highlightLabel: "Today's Settled Payouts",
+      headline: `Macro Policy, Treasury Liquidity & ${payoutAmt} Settlement Operations`,
+      subtitle: `VIET AI Economy, Central Banks & Treasury Report · ${dateLabel}`,
+      readTime: "5 min read",
+      summary: `Treasury operations and macro liquidity review covering central-bank rate signals, sovereign yields, and ${payoutAmt} in verified multi-rail settlement disbursements.`,
+      highlightLabel: "Treasury Settlement",
       highlightValue: payoutAmt,
       sections: [
         {
-          heading: "01. Scheduled Payout Settlement Batch Cleared Without Backlog",
-          body: `VIET AI Treasury Operations confirms successful completion of today's multi-rail settlement batch totaling ${payoutAmt} across verified member accounts. Both realized profit cash-outs from AI Bots, Copy Trading, Mining, and Investment Plans as well as direct Crypto Vault transfers cleared within target settlement windows.\n\nEvery disbursement undergoes multi-signature ledger verification to ensure accurate amounts, transparent fee breakdowns, and immutable transaction records.`,
+          heading: "01. Interest Rates, Inflation & Central Bank Signals",
+          body: "Sovereign bond markets remain focused on core inflation trends, labor-market resilience, and forward Federal Reserve and ECB rate guidance.",
         },
         {
-          heading: "02. Multi-Rail Crypto & Wire Corridor Performance",
-          body: "Digital settlement rails—led by USDT (TRC20 & ERC20), Bitcoin mainnet, and Ethereum—accounted for the majority of rapid disbursements today, delivering near-instant network confirmations once approved by Treasury Compliance. Traditional bank wire payouts also cleared through correspondent banking windows for fiat settlement requests.\n\nMembers can preview exact network or corridor fees transparently before confirming any withdrawal.",
+          heading: "02. Multi-Rail Crypto & Banking Settlement",
+          body: `Verified treasury settlement workflows totaled ${payoutAmt} across supported digital-asset networks and correspondent payout rails with transparent audit tracking.`,
         },
         {
-          heading: "03. Multi-Signature Custody & KYC Verification Safeguards",
-          body: "Speed never comes at the expense of account security. Every withdrawal corridor operates under strict multi-signature cold-to-warm liquidity balancing and verified KYC identity controls, protecting member balances from unauthorized third-party instructions.\n\nAccounts with verified KYC documentation enjoy priority queue routing and full access to all active payout methods.",
-        },
-        {
-          heading: "04. Understanding Service Lock Terms & Profit Preservation",
-          body: "As a reminder for active investors: each managed service may carry an administrator-configured minimum active holding window (Lock Period). Completing the active term unlocks 100% of accumulated profits for penalty-free withdrawal, whereas early termination returns original principal while forfeiting unmatured profit.\n\nYour remaining lock progress is clearly displayed before stopping any service.",
-        },
-        {
-          heading: "05. How to Request Your Next Profit Payout",
-          body: "Ready to realize returns from settled investments or transfer digital assets externally? Navigate to Withdraw or Crypto Vault from your account sidebar, select your preferred network or payout rail, and confirm the destination details. Treasury notifications update your inbox automatically at each settlement milestone.",
+          heading: "03. Custody Controls & Informational Notice",
+          body: "All capital disbursements operate under dual-control verification and member lock-term disclosures. Informational commentary is provided strictly for educational research.",
         },
       ],
     },
@@ -746,3 +1143,121 @@ export function buildBrandedNewsletterDraft(input: {
     autoDaily: input.autoDaily,
   };
 }
+
+/**
+ * Generates an editorial Investing & Onboarding Guide strictly for ONE platform service
+ * (AI Bots OR Copy Trading OR Investment Plans OR Cloud Mining OR Gold Mining OR Trading Signals).
+ * Never merges multiple services into one email.
+ */
+export function buildServiceGuideNewsletterDraft(input: {
+  serviceKey: NewsletterServiceKey;
+  picks: NewsletterGuidePick[];
+  topic?: string;
+  headline?: string;
+  subtitle?: string;
+  images?: string[];
+  baseUrl?: string;
+}): Omit<NewsletterItem, "id" | "createdAt" | "status"> {
+  const meta = NEWSLETTER_SERVICE_META[input.serviceKey];
+  const siteBase = (input.baseUrl || "https://vietai.dev").replace(/\/$/, "");
+  const picks =
+    input.picks && input.picks.length > 0 ? input.picks.slice(0, 4) : [meta.fallbackPick];
+  const primary = picks[0]!;
+  const namesList = picks.map((p) => p.name).join(", ");
+  const additionalSuffix = picks.length > 1 ? ` + ${picks.length - 1} More` : "";
+
+  const dateLabel = new Date().toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+
+  const headlineMap: Record<NewsletterServiceKey, string> = {
+    aiBots: `Deposit & Trade Automatically with ${primary.name}${additionalSuffix}: VIET AI Investing Guide`,
+    copyTrading: `Mirror ${primary.name}${additionalSuffix} on VIET AI: Step-by-Step Deposit & Copy Trading Guide`,
+    investmentPlans: `Allocate into ${primary.name}${additionalSuffix}: VIET AI Portfolio Deposit & Setup Guide`,
+    mining: `Launch Cloud Mining with ${primary.name}${additionalSuffix}: Deposit & Activation Guide`,
+    goldMining: `Add Gold Mining Exposure with ${primary.name}${additionalSuffix}: Deposit & Vault Guide`,
+    signals: `Trade with ${primary.name}${additionalSuffix}: VIET AI Deposit & Signal Activation Guide`,
+  };
+
+  const headline = input.headline?.trim() || headlineMap[input.serviceKey];
+  const subtitle =
+    input.subtitle?.trim() ||
+    `${meta.label} Onboarding Edition · Visit vietai.dev, Fund Wallet & Select ${namesList} · ${dateLabel}`;
+
+  const summary =
+    `Step-by-step investor briefing for ${meta.label}. Sign into ${siteBase}, complete a deposit on your account dashboard, and select ${namesList} to put your capital to work under transparent live tracking.`;
+
+  const steps: string[] = [
+    `Visit ${siteBase}/auth and sign in or create your VIET AI account.`,
+    `Open Deposit Funds (${siteBase}/deposit) and fund your wallet using Crypto or Bank Transfer.`,
+    `Go to ${meta.label} (${siteBase}${meta.servicePath}) from the sidebar or quick actions.`,
+    `Choose ${namesList}, set your capital allocation, and activate automated tracking.`,
+  ];
+
+  const investingGuide: NewsletterInvestingGuide = {
+    serviceKey: input.serviceKey,
+    serviceLabel: meta.label,
+    servicePath: meta.servicePath,
+    depositPath: "/deposit",
+    actionLabel: meta.actionLabel,
+    depositUrl: `${siteBase}/deposit`,
+    serviceUrl: `${siteBase}${meta.servicePath}`,
+    picks,
+    steps,
+  };
+
+  const chosenImages =
+    input.images && input.images.length > 0
+      ? input.images.map(normalizeNewsletterImageUrl).slice(0, 3)
+      : pickMixedRandomImages(meta.category, 3);
+
+  const pickParagraphs = picks
+    .map(
+      (p, idx) =>
+        `${idx + 1}. ${p.name} (${p.subtitle}) — ${p.metricA} | ${p.metricB}.${
+          p.description ? ` ${p.description}` : ""
+        }`,
+    )
+    .join("\n\n");
+
+  const sections: NewsletterSection[] = attachMixedImagesToSections(
+    [
+      {
+        heading: `01. Why ${meta.label} Fits Today's Strategy`,
+        body: `${meta.overviewIntro}${input.topic?.trim() ? `\n\nEditorial Focus: ${input.topic.trim()}` : ""}`,
+      },
+      {
+        heading: `02. Recommended ${meta.label} Selection${picks.length > 1 ? "s" : ""}`,
+        body: pickParagraphs,
+      },
+      {
+        heading: "03. How to Deposit & Activate on VIET AI",
+        body: steps.map((s, i) => `Step ${i + 1}: ${s}`).join("\n\n"),
+      },
+      {
+        heading: "04. Capital Discipline & Risk Notice",
+        body: "Always size allocations to match your liquidity horizon and risk tolerance. Historical metrics shown for listed bots, traders, or mining tiers are informational and do not guarantee future performance.",
+      },
+    ],
+    chosenImages,
+    meta.category,
+  );
+
+  return {
+    category: meta.category,
+    serviceType: input.serviceKey,
+    investingGuide,
+    headline,
+    subtitle,
+    summary,
+    body: sections.map((s) => `## ${s.heading}\n${s.body}`).join("\n\n"),
+    sections,
+    readTime: "4 min read",
+    highlightLabel: `Recommended ${meta.pickNoun}`,
+    highlightValue: `${primary.name} · ${primary.metricA}`,
+    images: chosenImages,
+  };
+}
+

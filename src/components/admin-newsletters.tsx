@@ -22,29 +22,50 @@ import {
 import {
   NEWSLETTER_ASSET_LIBRARY,
   NEWSLETTER_CATEGORY_META,
+  NEWSLETTER_SERVICE_META,
+  NEWSLETTER_SERVICE_ORDER,
   buildBrandedNewsletterDraft,
+  buildServiceGuideNewsletterDraft,
   normalizeNewsletterImageUrl,
   pickMixedRandomImages,
   type NewsletterCategory,
   type NewsletterDailyConfig,
+  type NewsletterInvestingGuide,
   type NewsletterItem,
+  type NewsletterServiceKey,
 } from "@/lib/newsletter-assets";
 import { renderNewsletterInboxEmail } from "@/lib/newsletter-email-preview";
 import {
   approveAdminNewsletter,
   composeAdminNewsletter,
+  composeAllServicesSeparateNewsletters,
+  composeServiceGuideNewsletter,
+  deleteSubscriberAdmin,
+  extractCatalogPicksForService,
+  generateLiveAdminBriefing,
   loadAdminNewsletters,
+  loadSubscribersAdmin,
   removeAdminNewsletter,
   saveAdminNewsletterDailyConfig,
   saveAdminNewsletterDraft,
+  sendAdminNewsletterPreview,
+  type NewsletterCampaignMetrics,
+  type NewsletterSubscriber,
 } from "@/lib/newsletter-client";
 import { NewsletterFullscreenModal } from "@/components/newsletter-fullscreen";
 import { useStore } from "@/lib/store";
 import { toast } from "sonner";
 import {
+  BarChart3,
+  Bot,
+  CalendarClock,
   CheckCircle2,
+  Compass,
+  Download,
   Eye,
+  Globe,
   ImagePlus,
+  Layers,
   Mail,
   Monitor,
   Newspaper,
@@ -54,10 +75,17 @@ import {
   Smartphone,
   Sparkles,
   Trash2,
+  Users,
 } from "lucide-react";
 
 export function NewslettersTab() {
   const adminEmail = useStore((s) => s.settings.adminNotifications?.email ?? "");
+  const storeBots = useStore((s) => s.bots);
+  const storeTraders = useStore((s) => s.traders);
+  const storeInvestmentPlans = useStore((s) => s.investmentPlans);
+  const storeMiningPlans = useStore((s) => s.miningPlans);
+  const storeSignals = useStore((s) => s.signals);
+
   const [items, setItems] = useState<NewsletterItem[]>([]);
   const [cfg, setCfg] = useState<NewsletterDailyConfig>({
     dailyAutoEnabled: true,
@@ -66,7 +94,27 @@ export function NewslettersTab() {
   });
   const [loading, setLoading] = useState(true);
   const [composing, setComposing] = useState(false);
+  const [collectingLive, setCollectingLive] = useState(false);
+  const [generatingGuide, setGeneratingGuide] = useState(false);
+  const [generatingAllGuides, setGeneratingAllGuides] = useState(false);
+  const [sendingPreviewId, setSendingPreviewId] = useState<string | null>(null);
   const [savingCfg, setSavingCfg] = useState(false);
+
+  // Separate Service Investing Guide state
+  const [guideService, setGuideService] = useState<NewsletterServiceKey>("aiBots");
+  const [guideSearch, setGuideSearch] = useState("");
+  const [guideTopic, setGuideTopic] = useState("");
+  const [selectedIdsByService, setSelectedIdsByService] = useState<
+    Partial<Record<NewsletterServiceKey, string[]>>
+  >({});
+
+  // Subscribers & campaign metrics
+  const [subscribers, setSubscribers] = useState<NewsletterSubscriber[]>([]);
+  const [metricsByNewsletter, setMetricsByNewsletter] = useState<
+    Record<string, NewsletterCampaignMetrics>
+  >({});
+  const [subStats, setSubStats] = useState({ totalActive: 0, totalUnsubscribed: 0 });
+  const [loadingSubscribers, setLoadingSubscribers] = useState(false);
 
   // Composer form
   const [category, setCategory] = useState<NewsletterCategory>("ai_systems");
@@ -78,6 +126,10 @@ export function NewslettersTab() {
   const [body, setBody] = useState("");
   const [highlightLabel, setHighlightLabel] = useState("");
   const [highlightValue, setHighlightValue] = useState("");
+  const [composerGuide, setComposerGuide] = useState<NewsletterInvestingGuide | undefined>(
+    undefined,
+  );
+  const [scheduledFor, setScheduledFor] = useState("");
   const [selectedImages, setSelectedImages] = useState<string[]>(() =>
     pickMixedRandomImages("ai_systems", 3),
   );
@@ -91,6 +143,91 @@ export function NewslettersTab() {
   const [emailPreviewDevice, setEmailPreviewDevice] = useState<"desktop" | "mobile">("desktop");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<NewsletterItem | null>(null);
+
+  const catalog = {
+    bots: storeBots,
+    traders: storeTraders,
+    investmentPlans: storeInvestmentPlans,
+    miningPlans: storeMiningPlans,
+    signals: storeSignals,
+  };
+
+  const getCatalogRowsForService = (svc: NewsletterServiceKey) => {
+    if (svc === "aiBots") {
+      return storeBots
+        .filter((b) => b.active)
+        .map((b) => ({
+          id: b.id,
+          name: b.name,
+          meta: `+${b.roi}% ROI · ${b.durationDays}d · ${b.risk.toUpperCase()} Risk · Min $${b.minInvestment.toLocaleString()}`,
+        }));
+    }
+    if (svc === "copyTrading") {
+      return storeTraders
+        .filter((t) => t.active)
+        .map((t) => ({
+          id: t.id,
+          name: t.name,
+          meta: `${t.strategy} · ${t.roi}% ROI · ${t.winRate}% Win Rate`,
+        }));
+    }
+    if (svc === "investmentPlans") {
+      return storeInvestmentPlans
+        .filter((p) => p.active)
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          meta: `+${p.roi}% Cycle ROI · ${p.durationDays}d · Min $${p.minAmount.toLocaleString()}`,
+        }));
+    }
+    if (svc === "mining") {
+      return storeMiningPlans
+        .filter((m) => m.active && m.kind !== "gold")
+        .map((m) => ({
+          id: m.id,
+          name: m.name,
+          meta: `${m.coin} · ${m.hashrate} · ${m.dailyRoi}%/day · $${m.pricePerUnit.toLocaleString()}/unit`,
+        }));
+    }
+    if (svc === "goldMining") {
+      return storeMiningPlans
+        .filter((m) => m.active && m.kind === "gold")
+        .map((m) => ({
+          id: m.id,
+          name: m.name,
+          meta: `XAU · ${m.hashrate} · ${m.dailyRoi}%/day · $${m.pricePerUnit.toLocaleString()}/unit`,
+        }));
+    }
+    return storeSignals
+      .filter((s) => s.active)
+      .map((s) => ({
+        id: s.id,
+        name: s.name,
+        meta: `${s.successRate}% Accuracy · $${s.price.toLocaleString()} Access`,
+      }));
+  };
+
+  const buildServicePreviewItem = (svc: NewsletterServiceKey): NewsletterItem => {
+    const picks = extractCatalogPicksForService(
+      svc,
+      catalog,
+      selectedIdsByService[svc],
+    );
+    const built = buildServiceGuideNewsletterDraft({
+      serviceKey: svc,
+      picks,
+      topic: guideTopic.trim() || undefined,
+      baseUrl: typeof window !== "undefined" ? window.location.origin : "https://vietai.dev",
+    });
+    return {
+      ...built,
+      id: `guide-preview-${svc}`,
+      status: "pending_approval",
+      scheduledFor: scheduledFor ? new Date(scheduledFor).toISOString() : undefined,
+      createdAt: new Date().toISOString(),
+      emailedTo: adminEmail || undefined,
+    };
+  };
 
   const buildComposerDraftItem = (): NewsletterItem => {
     const mixedForIssue =
@@ -108,6 +245,9 @@ export function NewslettersTab() {
     return {
       id: "composer-preview",
       category,
+      ...(composerGuide
+        ? { serviceType: composerGuide.serviceKey, investingGuide: composerGuide }
+        : {}),
       headline: headline.trim() || fallback.headline,
       subtitle: subtitle.trim() || fallback.subtitle,
       summary: summary.trim() || fallback.summary,
@@ -117,6 +257,7 @@ export function NewslettersTab() {
       images: mixedForIssue,
       readTime: "6 min read",
       status: "pending_approval",
+      scheduledFor: scheduledFor ? new Date(scheduledFor).toISOString() : undefined,
       createdAt: new Date().toISOString(),
       emailedTo: adminEmail || undefined,
     };
@@ -133,6 +274,23 @@ export function NewslettersTab() {
       })
     : null;
 
+  const refreshSubscribers = async () => {
+    setLoadingSubscribers(true);
+    try {
+      const res = await loadSubscribersAdmin();
+      setSubscribers(res.subscribers);
+      setMetricsByNewsletter(res.metricsByNewsletter);
+      setSubStats({
+        totalActive: res.totalActive,
+        totalUnsubscribed: res.totalUnsubscribed,
+      });
+    } catch {
+      // ignore if offline or unauthenticated
+    } finally {
+      setLoadingSubscribers(false);
+    }
+  };
+
   const refresh = async () => {
     setLoading(true);
     try {
@@ -148,6 +306,7 @@ export function NewslettersTab() {
           }. Review & approve before sending to users.`,
         );
       }
+      void refreshSubscribers();
     } finally {
       setLoading(false);
     }
@@ -155,10 +314,12 @@ export function NewslettersTab() {
 
   useEffect(() => {
     void refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const applyCategoryPreset = (cat: NewsletterCategory) => {
     setCategory(cat);
+    setComposerGuide(undefined);
     const mixed = pickMixedRandomImages(cat, 3);
     setSelectedImages(mixed);
     const built = buildBrandedNewsletterDraft({
@@ -172,6 +333,83 @@ export function NewslettersTab() {
     setBody(built.body);
     setHighlightLabel(built.highlightLabel);
     setHighlightValue(built.highlightValue);
+  };
+
+  const toggleServicePickId = (svc: NewsletterServiceKey, id: string) => {
+    setSelectedIdsByService((prev) => {
+      const current = prev[svc] ?? [];
+      if (current.includes(id)) {
+        return { ...prev, [svc]: current.filter((x) => x !== id) };
+      }
+      const next = current.length >= 4 ? [...current.slice(1), id] : [...current, id];
+      return { ...prev, [svc]: next };
+    });
+  };
+
+  const handleLoadServiceGuideIntoComposer = (svc: NewsletterServiceKey) => {
+    const draft = buildServicePreviewItem(svc);
+    setCategory(draft.category);
+    setComposerGuide(draft.investingGuide);
+    setHeadline(draft.headline);
+    setSubtitle(draft.subtitle);
+    setSummary(draft.summary);
+    setBody(draft.body);
+    setHighlightLabel(draft.highlightLabel);
+    setHighlightValue(draft.highlightValue);
+    setSelectedImages(draft.images);
+    toast.success(
+      `Loaded ${NEWSLETTER_SERVICE_META[svc].label} investing guide into composer`,
+    );
+  };
+
+  const handleGenerateSingleServiceMail = async (svc: NewsletterServiceKey) => {
+    setGeneratingGuide(true);
+    try {
+      const picks = extractCatalogPicksForService(
+        svc,
+        catalog,
+        selectedIdsByService[svc],
+      );
+      const res = await composeServiceGuideNewsletter({
+        serviceKey: svc,
+        picks,
+        topic: guideTopic.trim() || undefined,
+        scheduledFor: scheduledFor ? new Date(scheduledFor).toISOString() : undefined,
+        overrideAdminEmail: adminEmail || undefined,
+      });
+      setItems((prev) => [res.item, ...prev]);
+      toast.success(
+        `Created separate ${NEWSLETTER_SERVICE_META[svc].label} investing guide mail (${picks.map((p) => p.name).join(", ")})`,
+      );
+    } catch (e) {
+      toast.error(
+        e instanceof Error ? e.message : "Could not generate service investing guide",
+      );
+    } finally {
+      setGeneratingGuide(false);
+    }
+  };
+
+  const handleGenerateAllSeparateServiceMails = async () => {
+    setGeneratingAllGuides(true);
+    try {
+      const created = await composeAllServicesSeparateNewsletters({
+        selectedIdsByService,
+        topic: guideTopic.trim() || undefined,
+        scheduledFor: scheduledFor ? new Date(scheduledFor).toISOString() : undefined,
+        overrideAdminEmail: adminEmail || undefined,
+      });
+      setItems((prev) => [...created.map((c) => c.item).reverse(), ...prev]);
+      toast.success(
+        `Created ${created.length} separate service emails (1 dedicated mail per service — none combined)`,
+      );
+    } catch (e) {
+      toast.error(
+        e instanceof Error ? e.message : "Could not generate separate service mails",
+      );
+    } finally {
+      setGeneratingAllGuides(false);
+    }
   };
 
   const toggleAssetImage = (url: string) => {
@@ -192,6 +430,9 @@ export function NewslettersTab() {
           : pickMixedRandomImages(category, 3);
       const res = await composeAdminNewsletter({
         category,
+        ...(composerGuide
+          ? { serviceType: composerGuide.serviceKey, investingGuide: composerGuide }
+          : {}),
         headline: headline.trim() || undefined,
         subtitle: subtitle.trim() || undefined,
         summary: summary.trim() || undefined,
@@ -202,6 +443,7 @@ export function NewslettersTab() {
         images: mixedForIssue,
         topic: topic.trim() || undefined,
         useAi,
+        scheduledFor: scheduledFor ? new Date(scheduledFor).toISOString() : undefined,
         overrideAdminEmail: adminEmail || undefined,
       });
       setItems((prev) => [res.item, ...prev]);
@@ -211,6 +453,8 @@ export function NewslettersTab() {
           : "Newsletter draft created & awaiting admin approval",
       );
       setTopic("");
+      setScheduledFor("");
+      setComposerGuide(undefined);
       setSelectedImages(pickMixedRandomImages(category, 3));
     } catch (e) {
       toast.error(
@@ -221,17 +465,96 @@ export function NewslettersTab() {
     }
   };
 
+  const handleCollectLiveBriefing = async (useAi: boolean) => {
+    setCollectingLive(true);
+    try {
+      const res = await generateLiveAdminBriefing({
+        category,
+        topic: topic.trim() || undefined,
+        useAi,
+        scheduledFor: scheduledFor ? new Date(scheduledFor).toISOString() : undefined,
+        overrideAdminEmail: adminEmail || undefined,
+      });
+      setItems((prev) => [res.item, ...prev]);
+      toast.success(
+        res.emailedTo
+          ? `Live market & news edition collected and emailed preview to ${res.emailedTo}`
+          : "Live market & news edition collected and added to Pending Approval",
+      );
+    } catch (e) {
+      toast.error(
+        e instanceof Error ? e.message : "Could not collect live market & news briefing",
+      );
+    } finally {
+      setCollectingLive(false);
+    }
+  };
+
+  const handleSendPreviewEmail = async (item: NewsletterItem) => {
+    const key = item.id;
+    setSendingPreviewId(key);
+    try {
+      const payload =
+        item.id === "composer-preview" || item.id.startsWith("guide-preview-")
+          ? {
+              overrideAdminEmail: adminEmail || undefined,
+              draft: {
+                category: item.category,
+                serviceType: item.serviceType,
+                investingGuide: item.investingGuide,
+                headline: item.headline,
+                subtitle: item.subtitle,
+                summary: item.summary,
+                body: item.body,
+                highlightLabel: item.highlightLabel,
+                highlightValue: item.highlightValue,
+                images: item.images,
+              },
+            }
+          : {
+              id: item.id,
+              overrideAdminEmail: adminEmail || undefined,
+            };
+      const res = await sendAdminNewsletterPreview(payload);
+      if (res.emailSent) {
+        toast.success(`Preview email sent to ${res.emailedTo}`);
+      } else {
+        toast.info(
+          `Preview logged for ${res.emailedTo || "configured admin email"} (check Admin Notification Email & SMTP settings)`,
+        );
+      }
+      if (item.id !== "composer-preview" && res.emailedTo) {
+        setItems((prev) =>
+          prev.map((n) =>
+            n.id === item.id
+              ? { ...n, emailedTo: res.emailedTo, emailSent: res.emailSent }
+              : n,
+          ),
+        );
+      }
+    } catch (e) {
+      toast.error(
+        e instanceof Error ? e.message : "Could not send preview to admin email",
+      );
+    } finally {
+      setSendingPreviewId(null);
+    }
+  };
+
   const handleApprove = async (id: string) => {
     try {
-      const published = await approveAdminNewsletter(id);
+      const { item: published, deliveredCount } = await approveAdminNewsletter(id);
       setItems((prev) =>
         prev.map((n) =>
           n.id === id ? (published ?? { ...n, status: "published" }) : n,
         ),
       );
       toast.success(
-        "Newsletter approved and shared in full-screen to all members",
+        deliveredCount > 0
+          ? `Approved, published online, and emailed to ${deliveredCount} subscriber${deliveredCount === 1 ? "" : "s"}`
+          : "Newsletter approved, published online, and shared in full-screen to all members",
       );
+      void refreshSubscribers();
     } catch (e) {
       toast.error(
         e instanceof Error ? e.message : "Could not approve newsletter",
@@ -252,6 +575,7 @@ export function NewslettersTab() {
         highlightLabel: editDraft.highlightLabel,
         highlightValue: editDraft.highlightValue,
         images: editDraft.images,
+        scheduledFor: editDraft.scheduledFor,
       });
       setItems((prev) =>
         prev.map((n) => (n.id === editDraft.id ? editDraft : n)),
@@ -276,8 +600,53 @@ export function NewslettersTab() {
     }
   };
 
+  const handleRemoveSubscriber = async (id: string) => {
+    try {
+      await deleteSubscriberAdmin(id);
+      setSubscribers((prev) => prev.filter((s) => s.id !== id));
+      toast.success("Subscriber removed");
+      void refreshSubscribers();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not remove subscriber");
+    }
+  };
+
+  const exportSubscribersCsv = () => {
+    const header = ["Email", "Name", "Status", "Categories", "Consent", "Joined At"];
+    const rows = subscribers.map((s) => [
+      s.email,
+      s.name ?? "",
+      s.status,
+      (s.categories ?? []).join("|"),
+      s.consentAccepted ? "Yes" : "No",
+      s.createdAt,
+    ]);
+    const csv = [header, ...rows]
+      .map((cols) =>
+        cols
+          .map((c) => `"${String(c).replace(/"/g, '""')}"`)
+          .join(","),
+      )
+      .join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `vietai-subscribers-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const pendingItems = items.filter((i) => i.status === "pending_approval");
   const publishedItems = items.filter((i) => i.status === "published");
+  const totalOpens = Object.values(metricsByNewsletter).reduce(
+    (sum, m) => sum + (m.opens ?? 0),
+    0,
+  );
+  const totalClicks = Object.values(metricsByNewsletter).reduce(
+    (sum, m) => sum + (m.clicks ?? 0),
+    0,
+  );
 
   return (
     <div className="space-y-6">
@@ -296,7 +665,7 @@ export function NewslettersTab() {
               <span className="font-mono text-foreground">
                 {adminEmail || "Set email in Settings -> Notifications"}
               </span>
-              ) before you share it with members.
+              ) before you share it with members and subscribers.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -370,30 +739,263 @@ export function NewslettersTab() {
         </div>
       </Card>
 
+      {/* Dedicated Single-Service Investing Guide Builder (Separate Mail Per Service) */}
+      {(() => {
+        const svcMeta = NEWSLETTER_SERVICE_META[guideService];
+        const allRows = getCatalogRowsForService(guideService);
+        const q = guideSearch.trim().toLowerCase();
+        const filteredRows = q
+          ? allRows.filter(
+              (r) =>
+                r.name.toLowerCase().includes(q) ||
+                r.meta.toLowerCase().includes(q),
+            )
+          : allRows;
+        const selectedIds = selectedIdsByService[guideService] ?? [];
+        const activePicks = extractCatalogPicksForService(
+          guideService,
+          catalog,
+          selectedIds,
+        );
+
+        return (
+          <Card className="glass-card space-y-4 p-4 sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 font-[Space_Grotesk] text-lg font-bold">
+                  <Compass className="h-5 w-5 text-primary" />
+                  Website Investing Guide Builder (Separate Mail Per Service)
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Pick exact names from your live AI Bots, Copy Traders, Investment Plans, Cloud Mining, Gold Mining, or Signals catalogs and generate{" "}
+                  <span className="font-semibold text-foreground">
+                    separate standalone emails
+                  </span>{" "}
+                  guiding users to visit the website, deposit, and activate that single recommended service.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={generatingAllGuides || generatingGuide}
+                onClick={() => void handleGenerateAllSeparateServiceMails()}
+              >
+                <Layers className="mr-1.5 h-3.5 w-3.5 text-primary" />
+                {generatingAllGuides
+                  ? "Creating 6 Separate Mails..."
+                  : "Create 6 Separate Mails (1 Per Service)"}
+              </Button>
+            </div>
+
+            {/* Service Tabs */}
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+              {NEWSLETTER_SERVICE_ORDER.map((svcKey) => {
+                const meta = NEWSLETTER_SERVICE_META[svcKey];
+                const count = getCatalogRowsForService(svcKey).length;
+                const pickedCount = (selectedIdsByService[svcKey] ?? []).length;
+                const active = guideService === svcKey;
+                return (
+                  <button
+                    key={svcKey}
+                    type="button"
+                    onClick={() => {
+                      setGuideService(svcKey);
+                      setGuideSearch("");
+                    }}
+                    className={`rounded-lg border px-3 py-2 text-left transition ${
+                      active
+                        ? "border-primary bg-primary/10 text-foreground ring-1 ring-primary/40"
+                        : "border-border/60 bg-background/40 text-muted-foreground hover:bg-background/70 hover:text-foreground"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1 text-xs font-semibold">
+                      <span className="truncate">{meta.shortLabel}</span>
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        {count}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-[10px] text-primary">
+                      {pickedCount > 0 ? `${pickedCount} picked` : "Auto top 2"}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Live Catalog Name Picker */}
+            <div className="space-y-3 rounded-xl border border-border/60 bg-background/40 p-3 sm:p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold">
+                  <Bot className="h-3.5 w-3.5 text-primary" />
+                  <span>
+                    Pick from Live {svcMeta.label} List ({selectedIds.length}/4 selected)
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    value={guideSearch}
+                    onChange={(e) => setGuideSearch(e.target.value)}
+                    placeholder={`Search ${svcMeta.shortLabel} name...`}
+                    className="h-8 w-full text-xs sm:w-52"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      setSelectedIdsByService((prev) => ({
+                        ...prev,
+                        [guideService]: [],
+                      }))
+                    }
+                  >
+                    Use Recommended Top 2
+                  </Button>
+                </div>
+              </div>
+
+              <div className="grid max-h-56 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+                {filteredRows.map((row) => {
+                  const checked = selectedIds.includes(row.id);
+                  return (
+                    <button
+                      key={row.id}
+                      type="button"
+                      onClick={() => toggleServicePickId(guideService, row.id)}
+                      className={`rounded-lg border p-2.5 text-left transition ${
+                        checked
+                          ? "border-primary bg-primary/10 ring-1 ring-primary/40"
+                          : "border-border/60 bg-card/60 hover:border-border"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-semibold text-foreground">
+                          {row.name}
+                        </span>
+                        {checked && (
+                          <Badge className="shrink-0 bg-primary/20 text-[10px] text-primary">
+                            Picked
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="mt-1 truncate text-[11px] text-muted-foreground">
+                        {row.meta}
+                      </div>
+                    </button>
+                  );
+                })}
+                {filteredRows.length === 0 && (
+                  <div className="col-span-full py-4 text-center text-xs text-muted-foreground">
+                    No active entries match "{guideSearch}".
+                  </div>
+                )}
+              </div>
+
+              <div className="grid gap-3 border-t border-border/50 pt-3 md:grid-cols-[1fr_auto] md:items-end">
+                <div>
+                  <Label className="text-xs">
+                    Optional Editorial Angle for {svcMeta.label} Guide
+                  </Label>
+                  <Input
+                    value={guideTopic}
+                    onChange={(e) => setGuideTopic(e.target.value)}
+                    placeholder={`e.g. Featured ${svcMeta.pickNoun}: ${activePicks.map((p) => p.name).join(", ")}`}
+                  />
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  Email preview picks:{" "}
+                  <span className="font-medium text-foreground">
+                    {activePicks.map((p) => p.name).join(", ")}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                className="gradient-primary text-primary-foreground"
+                disabled={generatingGuide || generatingAllGuides}
+                onClick={() => void handleGenerateSingleServiceMail(guideService)}
+              >
+                <Send className="mr-1.5 h-4 w-4" />
+                {generatingGuide
+                  ? "Creating Separate Mail..."
+                  : `Create Separate ${svcMeta.shortLabel} Mail`}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => openInboxEmailPreview(buildServicePreviewItem(guideService), false)}
+              >
+                <Monitor className="mr-1.5 h-4 w-4 text-primary" />
+                Preview {svcMeta.shortLabel} Email
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={sendingPreviewId === `guide-preview-${guideService}`}
+                onClick={() => void handleSendPreviewEmail(buildServicePreviewItem(guideService))}
+              >
+                <Mail className="mr-1.5 h-4 w-4 text-primary" />
+                Email Preview to Admin
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => handleLoadServiceGuideIntoComposer(guideService)}
+              >
+                <Pencil className="mr-1.5 h-4 w-4" />
+                Customize in Composer
+              </Button>
+            </div>
+          </Card>
+        );
+      })()}
+
       {/* Branded Multi-Image Newsletter Composer */}
       <Card className="glass-card space-y-5 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 font-[Space_Grotesk] text-lg font-bold">
               <Newspaper className="h-5 w-5 text-primary" />
-              Compose Branded VIET AI Newsletter
+              Compose Financial Newsletter Edition
             </div>
             <p className="text-xs text-muted-foreground">
-              Creates a multi-image institutional dispatch, automatically emails a preview copy to{" "}
-              <span className="font-mono">{adminEmail || "configured admin email"}</span>, and waits for your approval.
+              Build a Sections A–H financial newsletter or customized single-service guide, preview the exact user email, send a test copy to{" "}
+              <span className="font-mono">{adminEmail || "configured admin email"}</span>, and publish when approved.
+              {composerGuide ? (
+                <span className="ml-2 inline-flex items-center rounded border border-primary/40 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                  Attached Guide: {composerGuide.serviceLabel} (
+                  {composerGuide.picks.map((p) => p.name).join(", ")})
+                </span>
+              ) : null}
             </p>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => applyCategoryPreset(category)}
-          >
-            Load Branded Template
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={collectingLive}
+              onClick={() => void handleCollectLiveBriefing(false)}
+            >
+              <Globe className="mr-1.5 h-3.5 w-3.5 text-primary" />
+              {collectingLive ? "Collecting Live Feeds..." : "Collect Live Market & News"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => applyCategoryPreset(category)}
+            >
+              Load Branded Template
+            </Button>
+          </div>
         </div>
 
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="grid gap-3 md:grid-cols-4">
           <div>
             <Label className="text-xs">Newsletter Category</Label>
             <Select
@@ -404,13 +1006,13 @@ export function NewslettersTab() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="ai_systems">AI Systems</SelectItem>
+                <SelectItem value="ai_systems">AI Systems &amp; Tech</SelectItem>
                 <SelectItem value="world_crypto">World Crypto News</SelectItem>
                 <SelectItem value="huge_investment">
-                  Huge Investment Mandate
+                  Institutional Markets &amp; Investing
                 </SelectItem>
                 <SelectItem value="withdrawals">
-                  Withdrawals &amp; Payouts
+                  Economy, Treasury &amp; Payouts
                 </SelectItem>
               </SelectContent>
             </Select>
@@ -432,11 +1034,22 @@ export function NewslettersTab() {
           </div>
 
           <div>
-            <Label className="text-xs">Focus / Angle (Optional for AI Draft)</Label>
+            <Label className="text-xs">Focus / Angle (Optional for Live / AI Draft)</Label>
             <Input
               value={topic}
               onChange={(e) => setTopic(e.target.value)}
-              placeholder="e.g. BTC spot ETF inflows + $5M AI bot mandate"
+              placeholder="e.g. Fed rate outlook, BTC ETFs & NVDA earnings"
+            />
+          </div>
+
+          <div>
+            <Label className="flex items-center gap-1 text-xs">
+              <CalendarClock className="h-3.5 w-3.5 text-primary" /> Schedule Send (Optional)
+            </Label>
+            <Input
+              type="datetime-local"
+              value={scheduledFor}
+              onChange={(e) => setScheduledFor(e.target.value)}
             />
           </div>
         </div>
@@ -485,7 +1098,7 @@ export function NewslettersTab() {
             rows={2}
             value={summary}
             onChange={(e) => setSummary(e.target.value)}
-            placeholder="Brief lead summary shown at top of the full-screen reader..."
+            placeholder="Brief lead summary shown at top of the email & online edition..."
           />
         </div>
 
@@ -493,14 +1106,14 @@ export function NewslettersTab() {
           <Label className="text-xs">
             Long-Form Newsletter Sections &amp; Body{" "}
             <span className="font-normal text-muted-foreground">
-              (use ## Heading to split inline images automatically, or leave blank for 5-section auto dispatch)
+              (use ## Heading to split inline images automatically, or click Collect Live Market &amp; News above)
             </span>
           </Label>
           <Textarea
-            rows={8}
+            rows={7}
             value={body}
             onChange={(e) => setBody(e.target.value)}
-            placeholder="Full multi-section institutional newsletter copy (leave blank to auto-compose 5 rich sections with mixed imagery)..."
+            placeholder="Full multi-section institutional newsletter copy..."
           />
         </div>
 
@@ -589,23 +1202,34 @@ export function NewslettersTab() {
             <Send className="mr-1.5 h-4 w-4" />
             {composing
               ? "Composing..."
-              : "Compose & Email Preview to Admin"}
+              : "Compose & Save Draft"}
           </Button>
           <Button
             type="button"
             variant="outline"
-            disabled={composing}
-            onClick={() => void handleCompose(true)}
+            disabled={composing || collectingLive}
+            onClick={() => void handleCollectLiveBriefing(true)}
           >
             <Sparkles className="mr-1.5 h-4 w-4 text-primary" />
-            AI-Draft &amp; Email Preview
+            {collectingLive ? "Building Live Edition..." : "Live Feed + AI Draft"}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={sendingPreviewId === "composer-preview"}
+            onClick={() => void handleSendPreviewEmail(buildComposerDraftItem())}
+          >
+            <Mail className="mr-1.5 h-4 w-4 text-primary" />
+            {sendingPreviewId === "composer-preview"
+              ? "Sending Preview..."
+              : "Send Preview to Admin Email"}
           </Button>
           <Button
             type="button"
             variant="outline"
             onClick={() => openInboxEmailPreview(buildComposerDraftItem(), false)}
           >
-            <Mail className="mr-1.5 h-4 w-4 text-primary" />
+            <Monitor className="mr-1.5 h-4 w-4 text-primary" />
             Preview Exact Inbox Email
           </Button>
           <Button
@@ -630,7 +1254,7 @@ export function NewslettersTab() {
               Pending Approval ({pendingItems.length})
             </div>
             <p className="text-xs text-muted-foreground">
-              Preview full-screen newsletters, edit copy or visuals, and approve when ready to display across all member accounts.
+              Review the exact email, send a fresh preview to your admin email, edit copy or schedule, and approve to publish online &amp; deliver to active subscribers.
             </p>
           </div>
           {loading && (
@@ -640,7 +1264,7 @@ export function NewslettersTab() {
 
         {pendingItems.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border/60 py-8 text-center text-sm text-muted-foreground">
-            No pending newsletter drafts. Compose one above or enable Daily Auto-Compose.
+            No pending newsletter drafts. Collect a live market brief above or compose a custom edition.
           </div>
         ) : (
           <div className="space-y-3">
@@ -651,7 +1275,7 @@ export function NewslettersTab() {
               >
                 {editingId === item.id && editDraft ? (
                   <div className="space-y-3">
-                    <div className="grid gap-2 md:grid-cols-2">
+                    <div className="grid gap-2 md:grid-cols-3">
                       <Input
                         value={editDraft.headline}
                         onChange={(e) =>
@@ -665,6 +1289,23 @@ export function NewslettersTab() {
                           setEditDraft({ ...editDraft, subtitle: e.target.value })
                         }
                         placeholder="Subtitle"
+                      />
+                      <Input
+                        type="datetime-local"
+                        value={
+                          editDraft.scheduledFor
+                            ? editDraft.scheduledFor.slice(0, 16)
+                            : ""
+                        }
+                        onChange={(e) =>
+                          setEditDraft({
+                            ...editDraft,
+                            scheduledFor: e.target.value
+                              ? new Date(e.target.value).toISOString()
+                              : undefined,
+                          })
+                        }
+                        aria-label="Scheduled delivery date and time"
                       />
                     </div>
                     <Textarea
@@ -711,11 +1352,22 @@ export function NewslettersTab() {
                           <Badge variant="outline">
                             {NEWSLETTER_CATEGORY_META[item.category].shortLabel}
                           </Badge>
+                          {item.investingGuide && (
+                            <Badge variant="outline" className="border-primary/40 text-primary">
+                              Guide: {item.investingGuide.serviceLabel} (
+                              {item.investingGuide.picks.map((p) => p.name).slice(0, 2).join(", ")})
+                            </Badge>
+                          )}
                           <Badge className="bg-warning/15 text-warning border border-warning/30">
                             Pending Approval
                           </Badge>
                           {item.autoDaily && (
                             <Badge variant="outline">Daily Auto</Badge>
+                          )}
+                          {item.scheduledFor && (
+                            <Badge variant="outline">
+                              Scheduled: {new Date(item.scheduledFor).toLocaleString()}
+                            </Badge>
                           )}
                           <span className="text-xs text-muted-foreground">
                             {new Date(item.createdAt).toLocaleString()}
@@ -729,12 +1381,21 @@ export function NewslettersTab() {
                         </p>
                         {item.emailedTo && (
                           <div className="text-[11px] text-success">
-                            Preview copy sent to {item.emailedTo}
+                            Preview copy addressed to {item.emailedTo}
                           </div>
                         )}
                       </div>
 
                       <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={sendingPreviewId === item.id}
+                          onClick={() => void handleSendPreviewEmail(item)}
+                        >
+                          <Send className="mr-1.5 h-3.5 w-3.5 text-primary" />
+                          {sendingPreviewId === item.id ? "Sending..." : "Email Admin Preview"}
+                        </Button>
                         <Button
                           size="sm"
                           variant="outline"
@@ -816,58 +1477,200 @@ export function NewslettersTab() {
         </div>
         {publishedItems.length === 0 ? (
           <div className="text-xs text-muted-foreground">
-            Approved newsletters shared with members will appear here.
+            Approved newsletters shared with members and subscribers will appear here.
           </div>
         ) : (
           <div className="space-y-2.5">
-            {publishedItems.map((item) => (
-              <div
-                key={item.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/50 p-3 text-sm"
-              >
-                <div className="min-w-0 flex-1">
+            {publishedItems.map((item) => {
+              const m = metricsByNewsletter[item.id];
+              return (
+                <div
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/50 p-3 text-sm"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge className="bg-success/15 text-success">
+                        Published
+                      </Badge>
+                      {item.investingGuide && (
+                        <Badge variant="outline" className="border-primary/40 text-primary">
+                          {item.investingGuide.serviceLabel}
+                        </Badge>
+                      )}
+                      <span className="text-xs text-muted-foreground">
+                        {NEWSLETTER_CATEGORY_META[item.category].shortLabel} ·{" "}
+                        {new Date(item.approvedAt ?? item.createdAt).toLocaleDateString()}
+                      </span>
+                      {m && (
+                        <span className="text-xs font-mono text-muted-foreground">
+                          · {m.deliveries} sent · {m.opens} opens · {m.clicks} clicks
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1 truncate font-medium">
+                      {item.headline}
+                    </div>
+                  </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge className="bg-success/15 text-success">
-                      Published
-                    </Badge>
-                    <span className="text-xs text-muted-foreground">
-                      {NEWSLETTER_CATEGORY_META[item.category].shortLabel} ·{" "}
-                      {new Date(item.approvedAt ?? item.createdAt).toLocaleDateString()}
-                    </span>
-                  </div>
-                  <div className="mt-1 truncate font-medium">
-                    {item.headline}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={sendingPreviewId === item.id}
+                      onClick={() => void handleSendPreviewEmail(item)}
+                    >
+                      <Send className="mr-1.5 h-3.5 w-3.5 text-primary" />
+                      {sendingPreviewId === item.id ? "Sending..." : "Email Preview"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => openInboxEmailPreview(item, false)}
+                    >
+                      <Mail className="mr-1.5 h-3.5 w-3.5 text-primary" /> Inbox Email
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setPreviewItems([item]);
+                        setPreviewOpen(true);
+                      }}
+                    >
+                      <Eye className="mr-1.5 h-3.5 w-3.5" /> Full-Screen
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-destructive"
+                      onClick={() => void handleDelete(item.id)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => openInboxEmailPreview(item, false)}
-                  >
-                    <Mail className="mr-1.5 h-3.5 w-3.5 text-primary" /> Inbox Email
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setPreviewItems([item]);
-                      setPreviewOpen(true);
-                    }}
-                  >
-                    <Eye className="mr-1.5 h-3.5 w-3.5" /> Full-Screen
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-destructive"
-                    onClick={() => void handleDelete(item.id)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      {/* Subscribers & Campaign Tracking */}
+      <Card className="glass-card space-y-4 p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 font-[Space_Grotesk] text-base font-semibold">
+              <Users className="h-4 w-4 text-primary" />
+              Subscribers &amp; Campaign Analytics
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Manage public website newsletter signups, track email opens &amp; link clicks, and export CSV records.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={loadingSubscribers}
+              onClick={() => void refreshSubscribers()}
+            >
+              <BarChart3 className="mr-1.5 h-3.5 w-3.5" />
+              {loadingSubscribers ? "Refreshing..." : "Refresh Analytics"}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={subscribers.length === 0}
+              onClick={exportSubscribersCsv}
+            >
+              <Download className="mr-1.5 h-3.5 w-3.5" />
+              Export CSV
+            </Button>
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-4">
+          <div className="rounded-lg border border-border/60 bg-background/40 p-3">
+            <div className="text-xs text-muted-foreground">Active Subscribers</div>
+            <div className="mt-1 font-mono text-xl font-bold text-success">
+              {subStats.totalActive}
+            </div>
+          </div>
+          <div className="rounded-lg border border-border/60 bg-background/40 p-3">
+            <div className="text-xs text-muted-foreground">Unsubscribed</div>
+            <div className="mt-1 font-mono text-xl font-bold">
+              {subStats.totalUnsubscribed}
+            </div>
+          </div>
+          <div className="rounded-lg border border-border/60 bg-background/40 p-3">
+            <div className="text-xs text-muted-foreground">Total Email Opens</div>
+            <div className="mt-1 font-mono text-xl font-bold text-primary">
+              {totalOpens}
+            </div>
+          </div>
+          <div className="rounded-lg border border-border/60 bg-background/40 p-3">
+            <div className="text-xs text-muted-foreground">Total Link Clicks</div>
+            <div className="mt-1 font-mono text-xl font-bold text-primary">
+              {totalClicks}
+            </div>
+          </div>
+        </div>
+
+        {subscribers.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-border/60 py-6 text-center text-xs text-muted-foreground">
+            No public newsletter subscribers recorded yet.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-border/60 text-muted-foreground">
+                  <th className="py-2 pr-3 font-medium">Email</th>
+                  <th className="py-2 pr-3 font-medium">Name</th>
+                  <th className="py-2 pr-3 font-medium">Desks</th>
+                  <th className="py-2 pr-3 font-medium">Status</th>
+                  <th className="py-2 pr-3 font-medium">Joined</th>
+                  <th className="py-2 text-right font-medium">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/40">
+                {subscribers.map((sub) => (
+                  <tr key={sub.id}>
+                    <td className="py-2 pr-3 font-mono">{sub.email}</td>
+                    <td className="py-2 pr-3">{sub.name || "—"}</td>
+                    <td className="py-2 pr-3 text-muted-foreground">
+                      {(sub.categories ?? []).join(", ") || "All"}
+                    </td>
+                    <td className="py-2 pr-3">
+                      <Badge
+                        variant="outline"
+                        className={
+                          sub.status === "active"
+                            ? "border-success/40 text-success"
+                            : "text-muted-foreground"
+                        }
+                      >
+                        {sub.status}
+                      </Badge>
+                    </td>
+                    <td className="py-2 pr-3 text-muted-foreground">
+                      {new Date(sub.createdAt).toLocaleDateString()}
+                    </td>
+                    <td className="py-2 text-right">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-destructive"
+                        onClick={() => void handleRemoveSubscriber(sub.id)}
+                        aria-label={`Remove ${sub.email}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </Card>
@@ -942,7 +1745,7 @@ export function NewslettersTab() {
                   <span className="truncate font-mono text-foreground">
                     {emailPreviewApprovalMode
                       ? adminEmail || "admin@vietai.dev"
-                      : "All Active Member Inboxes"}
+                      : "All Active Subscribers"}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-baseline gap-x-2">
@@ -974,6 +1777,18 @@ export function NewslettersTab() {
                   Rendered directly from the shared dispatch template sent to inboxes.
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={sendingPreviewId === emailPreviewItem.id}
+                    onClick={() => void handleSendPreviewEmail(emailPreviewItem)}
+                  >
+                    <Send className="mr-1.5 h-3.5 w-3.5 text-primary" />
+                    {sendingPreviewId === emailPreviewItem.id
+                      ? "Sending..."
+                      : "Send Preview to Admin Email"}
+                  </Button>
                   <Button
                     type="button"
                     size="sm"

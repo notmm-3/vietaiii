@@ -268,43 +268,256 @@ export function NewsletterFullscreenModal({
           </div>
         </section>
 
-        {/* Clean Long-Form Editorial Sections (inline figures only where assigned) */}
-        <div className="space-y-8">
-          {sections.map((sec, idx) => {
-            const paras = sec.body
-              .split(/\n{2,}/)
-              .map((p) => p.trim())
-              .filter(Boolean);
-            const secImg = sec.image ? normalizeNewsletterImageUrl(sec.image) : undefined;
-            const secCaption = secImg ? sec.caption || getAssetCaption(secImg) : undefined;
-
-            return (
-              <section
-                key={`${sec.heading}-${idx}`}
-                className="space-y-4 border-t border-border/60 pt-7"
-              >
-                <h2 className="font-serif text-xl font-bold tracking-tight text-foreground md:text-2xl">
-                  {sec.heading}
-                </h2>
-                <div className="space-y-3.5 text-sm leading-7 text-foreground/90 md:text-[15.5px]">
-                  {paras.map((p, pIdx) => (
-                    <p key={pIdx}>{p}</p>
-                  ))}
+        {/* Dedicated Single-Service Website Investing & Activation Guide */}
+        {issue.investingGuide && (
+          <section className="space-y-4 rounded-xl border border-primary/30 bg-card p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-widest text-primary">
+                  {issue.investingGuide.serviceLabel} · Website Investing Guide
                 </div>
-                {secImg && (
-                  <div className="pt-2">
-                    <EditorialFigure
-                      src={secImg}
-                      alt={sec.heading}
-                      caption={secCaption}
-                      aspect="h-40 sm:h-48"
-                    />
+                <h2 className="mt-0.5 font-serif text-xl font-bold text-foreground">
+                  Recommended from {issue.investingGuide.serviceLabel}
+                </h2>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <a
+                  href={issue.investingGuide.depositPath || "/deposit"}
+                  className="inline-flex items-center rounded-md bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                >
+                  1. Deposit Funds →
+                </a>
+                <a
+                  href={issue.investingGuide.servicePath}
+                  className="inline-flex items-center rounded-md bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground hover:opacity-90"
+                >
+                  2. {issue.investingGuide.actionLabel} →
+                </a>
+              </div>
+            </div>
+
+            {issue.investingGuide.picks.length > 0 && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {issue.investingGuide.picks.map((pick, pIdx) => (
+                  <div
+                    key={pIdx}
+                    className="rounded-lg border border-border/70 bg-background/60 p-3.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-serif text-base font-bold text-foreground">
+                          {pick.name}
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          {pick.subtitle}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="font-mono text-xs font-bold text-success">
+                          {pick.metricA}
+                        </div>
+                        <div className="font-mono text-[11px] text-foreground/80">
+                          {pick.metricB}
+                        </div>
+                      </div>
+                    </div>
+                    {pick.description && (
+                      <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                        {pick.description}
+                      </p>
+                    )}
                   </div>
-                )}
-              </section>
-            );
-          })}
-        </div>
+                ))}
+              </div>
+            )}
+
+            <div className="rounded-lg border border-border/60 bg-background/40 p-4">
+              <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                How to Deposit &amp; Start
+              </div>
+              <ol className="space-y-1.5 text-xs leading-relaxed text-foreground/90">
+                {issue.investingGuide.steps.map((step, sIdx) => (
+                  <li key={sIdx}>
+                    <span className="font-semibold text-primary">
+                      Step {sIdx + 1}:
+                    </span>{" "}
+                    {step}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </section>
+        )}
+
+        {/* Market Overview & Structured Financial Desks (when available) */}
+        {issue.marketOverview && issue.marketOverview.cards.length > 0 && (
+          <section className="space-y-3 border-t border-border/60 pt-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="font-serif text-lg font-bold text-foreground">
+                Daily Market Overview
+              </h2>
+              {issue.marketOverview.globalCryptoCap && (
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  Crypto Cap {issue.marketOverview.globalCryptoCap}
+                  {issue.marketOverview.btcDominance
+                    ? ` · BTC Dom ${issue.marketOverview.btcDominance}`
+                    : ""}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              {issue.marketOverview.cards.map((c) => {
+                const up = c.change24h >= 0;
+                return (
+                  <div
+                    key={c.symbol}
+                    className="rounded-lg border border-border/70 bg-card p-3"
+                  >
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-foreground">{c.symbol}</span>
+                      <span
+                        className={`font-mono font-semibold tabular-nums ${
+                          up ? "text-success" : "text-destructive"
+                        }`}
+                      >
+                        {up ? "+" : ""}
+                        {c.change24h.toFixed(2)}%
+                      </span>
+                    </div>
+                    <div className="mt-1 font-mono text-sm font-bold tabular-nums text-foreground">
+                      {c.price}
+                    </div>
+                    <div className="truncate text-[11px] text-muted-foreground">
+                      {c.name}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {[
+          { title: "Top Crypto & Digital Asset News", list: issue.cryptoNews ?? [] },
+          { title: "Stock Market & Public Companies", list: issue.stockNews ?? [] },
+          { title: "Global Business & Economic Policy", list: issue.economyNews ?? [] },
+        ].map((desk) =>
+          desk.list.length > 0 ? (
+            <section key={desk.title} className="space-y-3 border-t border-border/60 pt-6">
+              <h2 className="font-serif text-xl font-bold text-foreground">
+                {desk.title}
+              </h2>
+              <div className="divide-y divide-border/50">
+                {desk.list.map((st, sIdx) => (
+                  <div
+                    key={sIdx}
+                    className="grid gap-3 py-3 first:pt-1 sm:grid-cols-[1fr_116px]"
+                  >
+                    <div>
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+                        {st.source}
+                      </div>
+                      <a
+                        href={st.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-0.5 block font-serif text-base font-bold text-foreground hover:text-primary"
+                      >
+                        {st.title}
+                      </a>
+                      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                        {st.summary}
+                      </p>
+                    </div>
+                    {st.image && (
+                      <img
+                        src={normalizeNewsletterImageUrl(st.image)}
+                        alt={st.title}
+                        referrerPolicy="no-referrer"
+                        className="h-20 w-full rounded-md border border-border/60 object-cover sm:w-[116px]"
+                      />
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : null,
+        )}
+
+        {issue.investingInsights && (
+          <section className="space-y-3 border-t border-border/60 pt-6">
+            <h2 className="font-serif text-xl font-bold text-foreground">
+              Investing &amp; Market Insights
+            </h2>
+            <div className="space-y-3 rounded-xl border border-border/70 bg-card p-4 text-xs leading-relaxed text-foreground/90">
+              <p>{issue.investingInsights.factualContext}</p>
+              {issue.investingInsights.bullishThemes.length > 0 && (
+                <div>
+                  <div className="font-semibold uppercase tracking-wider text-success">
+                    Constructive Themes
+                  </div>
+                  <ul className="mt-1 list-disc space-y-1 pl-4 text-muted-foreground">
+                    {issue.investingInsights.bullishThemes.map((b, idx) => (
+                      <li key={idx}>{b}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {issue.investingInsights.riskWatch.length > 0 && (
+                <div>
+                  <div className="font-semibold uppercase tracking-wider text-destructive">
+                    Risks Investors Watch
+                  </div>
+                  <ul className="mt-1 list-disc space-y-1 pl-4 text-muted-foreground">
+                    {issue.investingInsights.riskWatch.map((r, idx) => (
+                      <li key={idx}>{r}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* Fallback Long-Form Sections when structured desks absent */}
+        {!issue.cryptoNews?.length && !issue.stockNews?.length && (
+          <div className="space-y-8">
+            {sections.map((sec, idx) => {
+              const paras = sec.body
+                .split(/\n{2,}/)
+                .map((p) => p.trim())
+                .filter(Boolean);
+              const secImg = sec.image ? normalizeNewsletterImageUrl(sec.image) : undefined;
+              const secCaption = secImg ? sec.caption || getAssetCaption(secImg) : undefined;
+
+              return (
+                <section
+                  key={`${sec.heading}-${idx}`}
+                  className="space-y-4 border-t border-border/60 pt-7"
+                >
+                  <h2 className="font-serif text-xl font-bold tracking-tight text-foreground md:text-2xl">
+                    {sec.heading}
+                  </h2>
+                  <div className="space-y-3.5 text-sm leading-7 text-foreground/90 md:text-[15.5px]">
+                    {paras.map((p, pIdx) => (
+                      <p key={pIdx}>{p}</p>
+                    ))}
+                  </div>
+                  {secImg && (
+                    <div className="pt-2">
+                      <EditorialFigure
+                        src={secImg}
+                        alt={sec.heading}
+                        caption={secCaption}
+                        aspect="h-40 sm:h-48"
+                      />
+                    </div>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        )}
 
         {/* Footer action bar */}
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-6 pb-4">

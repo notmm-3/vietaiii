@@ -114,6 +114,17 @@ function LoginForm() {
     if (!res.ok) { toast.error(res.error ?? "Could not sign in"); return; }
     toast.success("Welcome back!");
     const u = useStore.getState().currentUser();
+    if (u && u.role !== "admin") {
+      import("@/lib/notify").then(({ notifyAdmin }) => {
+        notifyAdmin({
+          event: "auth",
+          title: `Member signed in — ${u.fullName}`,
+          message: `${u.fullName} (${u.email}) signed into their account.`,
+          rows: [{ label: "Email", value: u.email }],
+          path: "/admin",
+        });
+      }).catch(() => undefined);
+    }
     navigate({ to: u?.role === "admin" ? "/admin" : "/dashboard" });
   };
 
@@ -139,6 +150,17 @@ function LoginForm() {
         <button type="button" onClick={async () => {
           if (!email) { toast.error("Enter your email first"); return; }
           const r = await cloudRequestPasswordReset(email);
+          if (r.ok) {
+            import("@/lib/notify").then(({ notifyAdmin }) => {
+              notifyAdmin({
+                event: "auth",
+                title: `Password reset requested — ${email}`,
+                message: `User ${email} requested a password reset link.`,
+                rows: [{ label: "Email", value: email }],
+                path: "/admin",
+              });
+            }).catch(() => undefined);
+          }
           toast[r.ok ? "success" : "error"](r.ok ? "Password reset link sent — check your inbox" : r.error!);
         }} className="text-primary hover:underline">Forgot password?</button>
       </div>
@@ -161,6 +183,15 @@ function RegisterForm() {
     const res = await cloudSignUp({ fullName: form.fullName, email: form.email, phone: form.phone, password: form.password });
     setBusy(false);
     if (!res.ok) { toast.error(res.error ?? "Could not create account"); return; }
+    import("@/lib/notify").then(({ notifyAdmin }) => {
+      notifyAdmin({
+        event: "auth",
+        title: `New member signed up — ${form.fullName}`,
+        message: `${form.fullName} (${form.email}) created an account.`,
+        rows: [{ label: "Name", value: form.fullName }, { label: "Email", value: form.email }, ...(form.phone ? [{ label: "Phone", value: form.phone }] : [])],
+        path: "/admin",
+      });
+    }).catch(() => undefined);
     if (res.needsEmailConfirm) { toast.success("Account created — confirm your email to sign in"); return; }
     toast.success("Account created — welcome!");
     navigate({ to: "/dashboard" });

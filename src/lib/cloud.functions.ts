@@ -142,10 +142,34 @@ export const cloudBootstrap = createServerFn({ method: "POST" })
     const { data: contactRow } = await supabaseAdmin.from("site_settings").select("value").eq("key", "contact_info").maybeSingle();
     const contactInfo = (contactRow?.value ?? null) as { email: string; phone: string } | null;
 
-    let adminNotifications: { email: string; events: { deposit: boolean; withdrawal: boolean; kyc: boolean; support: boolean; loan: boolean } } | null = null;
+    let adminNotifications: {
+      email: string;
+      events: {
+        deposit: boolean; withdrawal: boolean; kyc: boolean; support: boolean; loan: boolean;
+        auth: boolean; investments: boolean; trading: boolean; transfers: boolean; wallet: boolean; engagement: boolean;
+      };
+    } | null = null;
     if (isAdmin) {
       const { data: notifRow } = await supabaseAdmin.from("site_settings").select("value").eq("key", "admin_notifications").maybeSingle();
-      adminNotifications = (notifRow?.value ?? null) as typeof adminNotifications;
+      const raw = notifRow?.value as { email?: string; events?: Record<string, boolean> } | null;
+      if (raw) {
+        adminNotifications = {
+          email: raw.email ?? "",
+          events: {
+            deposit: raw.events?.deposit !== false,
+            withdrawal: raw.events?.withdrawal !== false,
+            kyc: raw.events?.kyc !== false,
+            support: raw.events?.support !== false,
+            loan: raw.events?.loan !== false,
+            auth: raw.events?.auth !== false,
+            investments: raw.events?.investments !== false,
+            trading: raw.events?.trading !== false,
+            transfers: raw.events?.transfers !== false,
+            wallet: raw.events?.wallet !== false,
+            engagement: raw.events?.engagement !== false,
+          },
+        };
+      }
     }
 
     const { data: svcCtrlRow } = await supabaseAdmin.from("site_settings").select("value").eq("key", "service_controls").maybeSingle();

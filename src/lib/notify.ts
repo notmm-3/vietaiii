@@ -13,7 +13,18 @@ export function notifyEmail(opts: NotifyOpts) {
     .catch(() => { /* email is best-effort */ });
 }
 
-export type AdminEventKind = "deposit" | "withdrawal" | "kyc" | "support" | "loan";
+export type AdminEventKind =
+  | "deposit"
+  | "withdrawal"
+  | "kyc"
+  | "support"
+  | "loan"
+  | "auth"
+  | "investments"
+  | "trading"
+  | "transfers"
+  | "wallet"
+  | "engagement";
 export function notifyAdmin(opts: {
   event: AdminEventKind;
   title: string;

@@ -303,3 +303,19 @@
   .home-page .float, .home-page .kenburns, .home-page .zoom-img { animation: none; transition: none; }
   .home-page .draw path.line { stroke-dashoffset: 0; animation: none; }
 }
+
+/* ===== Editorial Financial Media Publication Theme (.editorial-pub) ===== */
+.editorial-pub {
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  background-color: #f8f8f5;
+  color: #111827;
+}
+.editorial-pub .font-editorial {
+  font-family: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  letter-spacing: -0.015em;
+}
+.editorial-pub .font-tabular {
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+

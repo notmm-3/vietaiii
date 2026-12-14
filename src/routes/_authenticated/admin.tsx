@@ -1988,18 +1988,47 @@ function TradersTab() {
 function AdminNotificationSettingsCard() {
   const stored = useStore((s) => s.settings.adminNotifications) ?? DEFAULT_ADMIN_NOTIFICATIONS;
   const setAdminNotifications = useStore((s) => s.setAdminNotifications);
-  const [cfg, setCfg] = useState<AdminNotificationConfig>(stored);
+  const [cfg, setCfg] = useState<AdminNotificationConfig>(() => ({
+    email: stored.email ?? "",
+    events: { ...DEFAULT_ADMIN_NOTIFICATIONS.events, ...(stored.events ?? {}) },
+  }));
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     void getAdminNotificationSettings({})
-      .then((remote) => { setCfg(remote); setAdminNotifications(remote); })
+      .then((remote) => {
+        const merged: AdminNotificationConfig = {
+          email: remote?.email ?? "",
+          events: { ...DEFAULT_ADMIN_NOTIFICATIONS.events, ...(remote?.events ?? {}) },
+        };
+        setCfg(merged);
+        setAdminNotifications(merged);
+      })
       .catch(() => { /* keep local */ });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const toggle = (key: keyof AdminNotificationConfig["events"], value: boolean) => {
     setCfg((c) => ({ ...c, events: { ...c.events, [key]: value } }));
+  };
+
+  const setAllEvents = (value: boolean) => {
+    setCfg((c) => ({
+      ...c,
+      events: {
+        deposit: value,
+        withdrawal: value,
+        kyc: value,
+        support: value,
+        loan: value,
+        auth: value,
+        investments: value,
+        trading: value,
+        transfers: value,
+        wallet: value,
+        engagement: value,
+      },
+    }));
   };
 
   const save = async () => {
@@ -2009,7 +2038,10 @@ function AdminNotificationSettingsCard() {
       return;
     }
     setSaving(true);
-    const next: AdminNotificationConfig = { ...cfg, email };
+    const next: AdminNotificationConfig = {
+      email,
+      events: { ...DEFAULT_ADMIN_NOTIFICATIONS.events, ...cfg.events },
+    };
     setAdminNotifications(next);
     try {
       await saveAdminNotificationSettings({ data: next });
@@ -2022,18 +2054,36 @@ function AdminNotificationSettingsCard() {
   };
 
   const events: { key: keyof AdminNotificationConfig["events"]; label: string; desc: string }[] = [
-    { key: "deposit", label: "New Deposit Submitted", desc: "Alert when a member submits a deposit or clicks \"I have paid\"." },
-    { key: "withdrawal", label: "New Withdrawal Requested", desc: "Alert when a member requests an account or crypto vault withdrawal." },
-    { key: "kyc", label: "New KYC Verification Submitted", desc: "Alert when a member uploads ID verification documents." },
-    { key: "support", label: "New Support Ticket / Live Chat Message", desc: "Alert when a visitor or member sends a support message or chat." },
-    { key: "loan", label: "New Loan Application", desc: "Alert when a member applies for a trading loan." },
+    { key: "deposit", label: "Deposits & Funding", desc: "Alert when a member submits a deposit, claim credit, or marks \"I have paid\"." },
+    { key: "withdrawal", label: "Withdrawals & Profit Cashouts", desc: "Alert when a member requests an account withdrawal or cashes out profit." },
+    { key: "kyc", label: "KYC Verifications", desc: "Alert when a member uploads identity verification documents." },
+    { key: "support", label: "Support, Contact & Live Chat", desc: "Alert when a visitor or member sends a contact form message, ticket, or live chat." },
+    { key: "loan", label: "Loan Applications & Repayments", desc: "Alert when a member applies for a loan, pays a loan fee, or submits a repayment." },
+    { key: "auth", label: "Signups, Sign-Ins & Password Resets", desc: "Alert on new member registrations, member logins, and password recovery requests." },
+    { key: "investments", label: "Investments, Bots, Copy Trading, Mining & Signals", desc: "Alert when members start, stop, or exit investment plans, bots, copy traders, mining, or signals." },
+    { key: "trading", label: "Spot/Leverage Trades", desc: "Alert when members open or close manual market orders." },
+    { key: "transfers", label: "Member-to-Member Transfers", desc: "Alert when funds are transferred between member accounts." },
+    { key: "wallet", label: "Crypto Vault, Swaps & External Wallets", desc: "Alert on token swaps, vault-to-trading funding, crypto sells, and wallet connections." },
+    { key: "engagement", label: "Newsletter Signups, Reviews & Rewards", desc: "Alert on new newsletter subscribers, spin-wheel plays, prize claims, and member reviews." },
   ];
 
   return (
-    <Card className="glass-card max-w-xl space-y-4 p-6">
-      <div className="flex items-center gap-2 font-semibold"><Bell className="h-4 w-4 text-primary" /> Admin Notification Email Settings</div>
+    <Card className="glass-card max-w-2xl space-y-4 p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 font-semibold">
+          <Bell className="h-4 w-4 text-primary" /> Admin Notification Email &amp; Site-Wide Alerts
+        </div>
+        <div className="flex items-center gap-2">
+          <Button type="button" size="sm" variant="outline" onClick={() => setAllEvents(true)}>
+            Enable All
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setAllEvents(false)}>
+            Disable All
+          </Button>
+        </div>
+      </div>
       <p className="text-xs text-muted-foreground">
-        Choose the email address that receives instant alerts when members submit deposits, withdrawals, KYC documents, support requests, or loan applications.
+        Choose the email address that receives instant alerts across every member action, sign-up, trade, investment, vault transfer, support inquiry, and newsletter subscription.
       </p>
       <div>
         <Label>Admin notification email</Label>
@@ -2044,14 +2094,18 @@ function AdminNotificationSettingsCard() {
           onChange={(e) => setCfg({ ...cfg, email: e.target.value })}
         />
       </div>
-      <div className="space-y-2">
+      <div className="grid gap-2 sm:grid-cols-2">
         {events.map((ev) => (
-          <label key={ev.key} className="flex items-center justify-between gap-3 rounded-lg border border-border/60 p-3 text-sm">
-            <div>
+          <label key={ev.key} className="flex items-start justify-between gap-3 rounded-lg border border-border/60 p-3 text-sm">
+            <div className="min-w-0">
               <div className="font-medium">{ev.label}</div>
               <div className="text-xs text-muted-foreground">{ev.desc}</div>
             </div>
-            <Switch checked={cfg.events[ev.key]} onCheckedChange={(v) => toggle(ev.key, v)} />
+            <Switch
+              className="mt-0.5 shrink-0"
+              checked={Boolean(cfg.events[ev.key])}
+              onCheckedChange={(v) => toggle(ev.key, v)}
+            />
           </label>
         ))}
       </div>

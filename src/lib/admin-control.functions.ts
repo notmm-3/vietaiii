@@ -217,6 +217,12 @@ export type AdminNotificationEvents = {
   kyc: boolean;
   support: boolean;
   loan: boolean;
+  auth: boolean;
+  investments: boolean;
+  trading: boolean;
+  transfers: boolean;
+  wallet: boolean;
+  engagement: boolean;
 };
 
 export type AdminNotificationConfig = {
@@ -226,7 +232,19 @@ export type AdminNotificationConfig = {
 
 export const DEFAULT_ADMIN_NOTIFICATIONS: AdminNotificationConfig = {
   email: "",
-  events: { deposit: true, withdrawal: true, kyc: true, support: true, loan: true },
+  events: {
+    deposit: true,
+    withdrawal: true,
+    kyc: true,
+    support: true,
+    loan: true,
+    auth: true,
+    investments: true,
+    trading: true,
+    transfers: true,
+    wallet: true,
+    engagement: true,
+  },
 };
 
 export const getAdminNotificationSettings = createServerFn({ method: "POST" })
@@ -234,7 +252,14 @@ export const getAdminNotificationSettings = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     await assertAdmin(context as Ctx);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    return await readSetting<AdminNotificationConfig>(supabaseAdmin, "admin_notifications", DEFAULT_ADMIN_NOTIFICATIONS);
+    const raw = await readSetting<Partial<AdminNotificationConfig>>(supabaseAdmin, "admin_notifications", DEFAULT_ADMIN_NOTIFICATIONS);
+    return {
+      email: raw?.email ?? "",
+      events: {
+        ...DEFAULT_ADMIN_NOTIFICATIONS.events,
+        ...(raw?.events ?? {}),
+      },
+    };
   });
 
 export const saveAdminNotificationSettings = createServerFn({ method: "POST" })
@@ -242,11 +267,17 @@ export const saveAdminNotificationSettings = createServerFn({ method: "POST" })
   .inputValidator((d: AdminNotificationConfig) => z.object({
     email: z.string().trim().max(255).refine((v) => !v || z.string().email().safeParse(v).success, "Enter a valid email address"),
     events: z.object({
-      deposit: z.boolean(),
-      withdrawal: z.boolean(),
-      kyc: z.boolean(),
-      support: z.boolean(),
-      loan: z.boolean(),
+      deposit: z.boolean().default(true),
+      withdrawal: z.boolean().default(true),
+      kyc: z.boolean().default(true),
+      support: z.boolean().default(true),
+      loan: z.boolean().default(true),
+      auth: z.boolean().default(true),
+      investments: z.boolean().default(true),
+      trading: z.boolean().default(true),
+      transfers: z.boolean().default(true),
+      wallet: z.boolean().default(true),
+      engagement: z.boolean().default(true),
     }),
   }).parse(d))
   .handler(async ({ data, context }) => {

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { cryptoRate } from "./currency";
-import { notifyAdmin, notifyEmail, supportReceipt, usd as money } from "./notify";
+import { notifyAdmin, notifyEmail, supportReceipt, usd as money, type AdminEventKind } from "./notify";
 import { persist } from "zustand/middleware";
 import { cloudMirror, isCloudId, type ServiceAccessKey } from "./cloud-bridge";
 import { setSilentImpersonation } from "./session-guard";
@@ -373,12 +373,30 @@ export type AdminNotificationSettings = {
     kyc: boolean;
     support: boolean;
     loan: boolean;
+    auth: boolean;
+    investments: boolean;
+    trading: boolean;
+    transfers: boolean;
+    wallet: boolean;
+    engagement: boolean;
   };
 };
 
 export const DEFAULT_ADMIN_NOTIF_SETTINGS: AdminNotificationSettings = {
   email: "",
-  events: { deposit: true, withdrawal: true, kyc: true, support: true, loan: true },
+  events: {
+    deposit: true,
+    withdrawal: true,
+    kyc: true,
+    support: true,
+    loan: true,
+    auth: true,
+    investments: true,
+    trading: true,
+    transfers: true,
+    wallet: true,
+    engagement: true,
+  },
 };
 
 export const COIN_RATES: Record<string, number> = {
@@ -1077,8 +1095,54 @@ const ownerUser: User = {
   verified: true,
   twoFA: false,
   referralCode: "VIETOWNER",
+  referredBy: null,
   createdAt: now(),
 };
+
+function makeAdminAlerts(
+  users: User[],
+  title: string,
+  body: string,
+): Notification[] {
+  const stamp = now();
+  return users
+    .filter((a) => a.role === "admin")
+    .map((a) => ({
+      id: uid(),
+      userId: a.id,
+      title,
+      body,
+      read: false,
+      createdAt: stamp,
+    }));
+}
+
+function dispatchAdminActivity(
+  s: { settings: { adminNotifications?: AdminNotificationSettings }; users: User[] },
+  userId: string | null,
+  event: AdminEventKind,
+  title: string,
+  message: string,
+  rows: { label: string; value: string }[] = [],
+  path = "/admin",
+  idKey?: string,
+) {
+  const adminCfg = s.settings.adminNotifications;
+  if (adminCfg?.events?.[event] === false) return;
+  const actor = userId ? s.users.find((u) => u.id === userId) : undefined;
+  const actorRows = actor
+    ? [{ label: "Member", value: `${actor.fullName} (${actor.email})` }, ...rows]
+    : rows;
+  notifyAdmin({
+    event,
+    title,
+    message,
+    rows: actorRows,
+    path,
+    idKey: idKey ?? uid(),
+    fallbackEmail: adminCfg?.email || undefined,
+  });
+}
 
 export const useStore = create<AppState>()(
   persist(
@@ -1274,12 +1338,14 @@ export const useStore = create<AppState>()(
           role: "user", suspended: false, verified: false, twoFA: !!twoFA,
           referralCode: refCode(), referredBy: referral ?? null, createdAt: now(),
         };
+        const adminAlerts = makeAdminAlerts(s.users, "New user registered", `${fullName} (${email}) created an account.`);
         set({
           users: [...s.users, u],
           wallets: { ...s.wallets, [id]: { balance: 0, totalProfit: 0, totalDeposit: 0, totalWithdrawal: 0, bonus: 50 } },
           currentUserId: id,
-          notifications: [...s.notifications, { id: uid(), userId: id, title: "Welcome!", body: "Your account has been created. Enjoy a $50 signup bonus.", read: false, createdAt: now() }],
+          notifications: [...adminAlerts, ...s.notifications, { id: uid(), userId: id, title: "Welcome!", body: "Your account has been created. Enjoy a $50 signup bonus.", read: false, createdAt: now() }],
         });
+        dispatchAdminActivity(s, id, "auth", `New member registration — ${fullName}`, `${fullName} (${email}) joined VIET AI.`, [{ label: "Email", value: email }, ...(phone ? [{ label: "Phone", value: phone }] : [])], "/admin", id);
         return { ok: true };
       },
       login: (email, password) => {
@@ -1288,6 +1354,9 @@ export const useStore = create<AppState>()(
         if (!u) return { ok: false, error: "Invalid credentials" };
         if (u.suspended) return { ok: false, error: "Account suspended" };
         set({ currentUserId: u.id });
+        if (u.role !== "admin") {
+          dispatchAdminActivity(s, u.id, "auth", `Member signed in — ${u.fullName}`, `${u.fullName} (${u.email}) signed into their dashboard.`, [], "/admin", `${u.id}-${Date.now()}`);
+        }
         return { ok: true };
       },
       logout: () => {
@@ -1314,14 +1383,18 @@ export const useStore = create<AppState>()(
         const s = get();
         const uid2 = s.currentUserId; if (!uid2) return { ok: false, error: "Not signed in" };
         const w = s.wallets[uid2]; if (!w || w.balance < amount) return { ok: false, error: "Insufficient balance" };
+        const tradeId = uid();
+        const adminAlerts = makeAdminAlerts(s.users, `Trade placed: ${asset}`, `${side.toUpperCase()} ${money(amount)} (${leverage}x)`);
         set({
           wallets: { ...s.wallets, [uid2]: { ...w, balance: w.balance - amount } },
           trades: [{
-            id: uid(), userId: uid2, asset, side, amount, leverage, pnl: 0, status: "open",
+            id: tradeId, userId: uid2, asset, side, amount, leverage, pnl: 0, status: "open",
             createdAt: now(), expiresAt: new Date(Date.now() + expirySec * 1000).toISOString(),
             ...(rule ? { auto: true, rule } : {}),
           }, ...s.trades],
+          notifications: [...adminAlerts, ...s.notifications],
         });
+        dispatchAdminActivity(s, uid2, "trading", `Trade opened — ${asset} (${side.toUpperCase()})`, `Placed ${money(amount)} at ${leverage}x leverage.`, [{ label: "Asset", value: asset }, { label: "Side", value: side.toUpperCase() }, { label: "Stake", value: money(amount) }, { label: "Leverage", value: `${leverage}x` }], "/admin", tradeId);
         return { ok: true };
       },
       closeTrade: (id) => {
@@ -1330,10 +1403,13 @@ export const useStore = create<AppState>()(
         if (!t || t.status !== "open") return;
         const { win, pnl } = tradeOutcome(t);
         const w = s.wallets[t.userId] ?? { balance: 0, totalProfit: 0, totalDeposit: 0, totalWithdrawal: 0, bonus: 0 };
+        const adminAlerts = makeAdminAlerts(s.users, `Trade settled (${win ? "WIN" : "LOSS"}): ${t.asset}`, `PnL: ${pnl >= 0 ? "+" : ""}${money(pnl)}`);
         set({
           wallets: { ...s.wallets, [t.userId]: { ...w, balance: w.balance + t.amount + pnl, totalProfit: w.totalProfit + Math.max(0, pnl) } },
           trades: s.trades.map((x) => x.id === id ? { ...x, pnl, status: win ? "win" : "loss" } : x),
+          notifications: [...adminAlerts, ...s.notifications],
         });
+        dispatchAdminActivity(s, t.userId, "trading", `Trade settled — ${t.asset} (${win ? "Win" : "Loss"})`, `Stake ${money(t.amount)} settled with PnL ${pnl >= 0 ? "+" : ""}${money(pnl)}.`, [{ label: "Outcome", value: win ? "Win" : "Loss" }, { label: "PnL", value: money(pnl) }], "/admin", `close-${id}`);
       },
       activateBot: (botId, invest) => {
         const s = get();
@@ -1344,22 +1420,28 @@ export const useStore = create<AppState>()(
         if (invest < bot.minInvestment) return { ok: false, error: `Min investment $${bot.minInvestment}` };
         const w = s.wallets[uid2]; if (!w || w.balance < invest) return { ok: false, error: "Insufficient balance" };
         const limitErr = serviceLimitError(s, uid2); if (limitErr) return { ok: false, error: limitErr };
+        const actId = uid();
+        const adminAlerts = makeAdminAlerts(s.users, `AI Bot activated: ${bot.name}`, `Capital allocated: ${money(invest)}`);
         set({
           wallets: { ...s.wallets, [uid2]: { ...w, balance: w.balance - invest } },
-          botActivations: [...s.botActivations, { id: uid(), userId: uid2, botId, invested: invest, earnings: 0, active: true, activatedAt: now() }],
+          botActivations: [...s.botActivations, { id: actId, userId: uid2, botId, invested: invest, earnings: 0, active: true, activatedAt: now() }],
+          notifications: [...adminAlerts, ...s.notifications],
         });
         cloudMirror.saveServiceConnection?.({ kind: "bot", botId, invested: invest, earnings: 0, active: true, activatedAt: now() });
+        dispatchAdminActivity(s, uid2, "investments", `AI Bot activated — ${bot.name}`, `Member allocated ${money(invest)} to ${bot.name}.`, [{ label: "Bot", value: bot.name }, { label: "Invested", value: money(invest) }], "/admin", actId);
         return { ok: true };
       },
       deactivateBot: (activationId) => {
         const s = get();
         const a = s.botActivations.find((x) => x.id === activationId);
         if (!a || !a.active) return { forfeited: false, returned: 0, forfeitedProfit: 0 };
+        const bot = s.bots.find((b) => b.id === a.botId);
         const w = s.wallets[a.userId] ?? { balance: 0, totalProfit: 0, totalDeposit: 0, totalWithdrawal: 0, bonus: 0 };
         const lock = get().serviceLockStatus("aiBots", a.activatedAt);
         const forfeitedProfit = lock.locked ? Math.max(0, a.earnings) : 0;
         const creditedEarnings = lock.locked ? 0 : a.earnings;
         const returned = a.invested + creditedEarnings;
+        const adminAlerts = makeAdminAlerts(s.users, `AI Bot stopped: ${bot?.name ?? a.botId}`, `Returned ${money(returned)}${forfeitedProfit > 0 ? ` (forfeited ${money(forfeitedProfit)})` : ""}`);
         const notifs = lock.locked && forfeitedProfit > 0
           ? [{
               id: uid(),
@@ -1368,14 +1450,15 @@ export const useStore = create<AppState>()(
               body: `Stopped before completing ${lock.minDays} active day(s). Accrued profit (${money(forfeitedProfit)}) was forfeited and your ${money(a.invested)} principal was returned.`,
               read: false,
               createdAt: now(),
-            }, ...s.notifications]
-          : s.notifications;
+            }, ...adminAlerts, ...s.notifications]
+          : [...adminAlerts, ...s.notifications];
         set({
           wallets: { ...s.wallets, [a.userId]: { ...w, balance: w.balance + returned, totalProfit: w.totalProfit + creditedEarnings } },
           botActivations: s.botActivations.map((x) => x.id === activationId ? { ...x, active: false, paused: false, earnings: creditedEarnings } : x),
           notifications: notifs,
         });
         cloudMirror.saveServiceConnection?.({ kind: "bot", botId: a.botId, invested: a.invested, earnings: creditedEarnings, active: false, activatedAt: a.activatedAt });
+        dispatchAdminActivity(s, a.userId, "investments", `AI Bot stopped — ${bot?.name ?? a.botId}`, `Returned ${money(returned)} to balance.`, [{ label: "Returned", value: money(returned) }], "/admin", `stop-${activationId}`);
         return { forfeited: lock.locked, returned, forfeitedProfit };
       },
       subscribeSignal: (signalId) => {
@@ -1385,13 +1468,22 @@ export const useStore = create<AppState>()(
         if (!access.allowed) return { ok: false, error: access.reason };
         const sig = s.signals.find((x) => x.id === signalId); if (!sig) return { ok: false, error: "Signal not found" };
         const w = s.wallets[uid2]; if (!w || w.balance < sig.price) return { ok: false, error: "Insufficient balance" };
+        const subId = uid();
+        const adminAlerts = makeAdminAlerts(s.users, `Signal subscribed: ${sig.name}`, `Fee paid: ${money(sig.price)}`);
         set({
           wallets: { ...s.wallets, [uid2]: { ...w, balance: w.balance - sig.price } },
-          signalSubs: [...s.signalSubs, { id: uid(), userId: uid2, signalId, active: true, startedAt: now() }],
+          signalSubs: [...s.signalSubs, { id: subId, userId: uid2, signalId, active: true, startedAt: now() }],
+          notifications: [...adminAlerts, ...s.notifications],
         });
+        dispatchAdminActivity(s, uid2, "investments", `Signal subscription — ${sig.name}`, `Member subscribed to ${sig.name} (${money(sig.price)}).`, [{ label: "Signal", value: sig.name }, { label: "Price", value: money(sig.price) }], "/admin", subId);
         return { ok: true };
       },
-      unsubSignal: (subId) => set({ signalSubs: get().signalSubs.map((x) => x.id === subId ? { ...x, active: false, paused: false } : x) }),
+      unsubSignal: (subId) => {
+        const s = get();
+        const sub = s.signalSubs.find((x) => x.id === subId);
+        set({ signalSubs: s.signalSubs.map((x) => x.id === subId ? { ...x, active: false, paused: false } : x) });
+        if (sub) dispatchAdminActivity(s, sub.userId, "investments", "Signal unsubscribed", `Member unsubscribed from signal ${sub.signalId}.`, [], "/admin", `unsub-${subId}`);
+      },
 
       startCopy: (traderId, invest) => {
         const s = get();
@@ -1400,23 +1492,30 @@ export const useStore = create<AppState>()(
         if (!access.allowed) return { ok: false, error: access.reason };
         const w = s.wallets[uid2]; if (!w || w.balance < invest) return { ok: false, error: "Insufficient balance" };
         const limitErr = serviceLimitError(s, uid2); if (limitErr) return { ok: false, error: limitErr };
+        const trader = s.traders.find((t) => t.id === traderId);
+        const posId = uid();
+        const adminAlerts = makeAdminAlerts(s.users, `Copy trading started: ${trader?.name ?? traderId}`, `Allocated ${money(invest)}`);
         set({
           wallets: { ...s.wallets, [uid2]: { ...w, balance: w.balance - invest } },
-          copyPositions: [...s.copyPositions, { id: uid(), userId: uid2, traderId, invested: invest, currentValue: invest, active: true, startedAt: now() }],
+          copyPositions: [...s.copyPositions, { id: posId, userId: uid2, traderId, invested: invest, currentValue: invest, active: true, startedAt: now() }],
+          notifications: [...adminAlerts, ...s.notifications],
         });
         cloudMirror.saveServiceConnection?.({ kind: "copy", traderId, invested: invest, currentValue: invest, active: true, startedAt: now() });
+        dispatchAdminActivity(s, uid2, "investments", `Copy trading started — ${trader?.name ?? traderId}`, `Member allocated ${money(invest)} to copy ${trader?.name ?? traderId}.`, [{ label: "Trader", value: trader?.name ?? traderId }, { label: "Invested", value: money(invest) }], "/admin", posId);
         return { ok: true };
       },
       stopCopy: (posId) => {
         const s = get();
         const p = s.copyPositions.find((x) => x.id === posId);
         if (!p || !p.active) return { forfeited: false, returned: 0, forfeitedProfit: 0 };
+        const trader = s.traders.find((t) => t.id === p.traderId);
         const w = s.wallets[p.userId] ?? { balance: 0, totalProfit: 0, totalDeposit: 0, totalWithdrawal: 0, bonus: 0 };
         const lock = get().serviceLockStatus("copyTrading", p.startedAt);
         const gain = p.currentValue - p.invested;
         const forfeitedProfit = lock.locked ? Math.max(0, gain) : 0;
         const finalValue = lock.locked ? Math.min(p.invested, p.currentValue) : p.currentValue;
         const creditedGain = lock.locked ? 0 : Math.max(0, gain);
+        const adminAlerts = makeAdminAlerts(s.users, `Copy position stopped: ${trader?.name ?? p.traderId}`, `Returned ${money(finalValue)}`);
         const notifs = lock.locked && forfeitedProfit > 0
           ? [{
               id: uid(),
@@ -1425,14 +1524,15 @@ export const useStore = create<AppState>()(
               body: `Stopped before completing ${lock.minDays} active day(s). Profit (${money(forfeitedProfit)}) was forfeited and your ${money(finalValue)} principal was returned.`,
               read: false,
               createdAt: now(),
-            }, ...s.notifications]
-          : s.notifications;
+            }, ...adminAlerts, ...s.notifications]
+          : [...adminAlerts, ...s.notifications];
         set({
           wallets: { ...s.wallets, [p.userId]: { ...w, balance: w.balance + finalValue, totalProfit: w.totalProfit + creditedGain } },
           copyPositions: s.copyPositions.map((x) => x.id === posId ? { ...x, active: false, paused: false, currentValue: finalValue } : x),
           notifications: notifs,
         });
         cloudMirror.saveServiceConnection?.({ kind: "copy", traderId: p.traderId, invested: p.invested, currentValue: finalValue, active: false, startedAt: p.startedAt });
+        dispatchAdminActivity(s, p.userId, "investments", `Copy trading stopped — ${trader?.name ?? p.traderId}`, `Returned ${money(finalValue)} to balance.`, [{ label: "Returned", value: money(finalValue) }], "/admin", `stop-${posId}`);
         return { forfeited: lock.locked, returned: finalValue, forfeitedProfit };
       },
 
@@ -1671,11 +1771,15 @@ export const useStore = create<AppState>()(
         const cost = plan.pricePerUnit * units;
         const w = s.wallets[uid2]; if (!w || w.balance < cost) return { ok: false, error: "Insufficient balance" };
         const limitErr = serviceLimitError(s, uid2); if (limitErr) return { ok: false, error: limitErr };
+        const cid = uid();
+        const adminAlerts = makeAdminAlerts(s.users, `Mining started: ${plan.name}`, `${units} unit(s) · ${money(cost)}`);
         set({
           wallets: { ...s.wallets, [uid2]: { ...w, balance: w.balance - cost } },
-          miningContracts: [...s.miningContracts, { id: uid(), userId: uid2, planId, units, invested: cost, mined: 0, active: true, startedAt: now() }],
+          miningContracts: [...s.miningContracts, { id: cid, userId: uid2, planId, units, invested: cost, mined: 0, active: true, startedAt: now() }],
+          notifications: [...adminAlerts, ...s.notifications],
         });
         cloudMirror.saveServiceConnection?.({ kind: "mining", planId, units, invested: cost, mined: 0, active: true, startedAt: now() });
+        dispatchAdminActivity(s, uid2, "investments", `Mining started — ${plan.name}`, `Purchased ${units} unit(s) for ${money(cost)}.`, [{ label: "Plan", value: plan.name }, { label: "Units", value: String(units) }, { label: "Cost", value: money(cost) }], "/admin", cid);
         return { ok: true };
       },
       stopMining: (contractId) => {
@@ -1689,6 +1793,7 @@ export const useStore = create<AppState>()(
         const forfeitedProfit = lock.locked ? Math.max(0, c.mined) : 0;
         const creditedMined = lock.locked ? 0 : c.mined;
         const returned = c.invested + creditedMined;
+        const adminAlerts = makeAdminAlerts(s.users, `Mining stopped: ${plan?.name ?? c.planId}`, `Returned ${money(returned)}`);
         const notifs = lock.locked && forfeitedProfit > 0
           ? [{
               id: uid(),
@@ -1697,14 +1802,15 @@ export const useStore = create<AppState>()(
               body: `Stopped before completing ${lock.minDays} active day(s). Earned profit (${money(forfeitedProfit)}) was forfeited and your ${money(c.invested)} principal was returned.`,
               read: false,
               createdAt: now(),
-            }, ...s.notifications]
-          : s.notifications;
+            }, ...adminAlerts, ...s.notifications]
+          : [...adminAlerts, ...s.notifications];
         set({
           wallets: { ...s.wallets, [c.userId]: { ...w, balance: w.balance + returned, totalProfit: w.totalProfit + creditedMined } },
           miningContracts: s.miningContracts.map((x) => x.id === contractId ? { ...x, active: false, paused: false, mined: creditedMined } : x),
           notifications: notifs,
         });
         cloudMirror.saveServiceConnection?.({ kind: "mining", planId: c.planId, units: c.units, invested: c.invested, mined: creditedMined, active: false, startedAt: c.startedAt });
+        dispatchAdminActivity(s, c.userId, "investments", `Mining stopped — ${plan?.name ?? c.planId}`, `Returned ${money(returned)} to balance.`, [{ label: "Returned", value: money(returned) }], "/admin", `stop-${contractId}`);
         return { forfeited: lock.locked, returned, forfeitedProfit };
       },
       upsertMiningPlan: (p) => {
@@ -1727,22 +1833,28 @@ export const useStore = create<AppState>()(
         if (amount < plan.minAmount) return { ok: false, error: `Minimum investment is $${plan.minAmount.toLocaleString()}` };
         if (amount > plan.maxAmount) return { ok: false, error: `Maximum investment is $${plan.maxAmount.toLocaleString()}` };
         const w = s.wallets[uid2]; if (!w || w.balance < amount) return { ok: false, error: "Insufficient balance" };
+        const invId = uid();
+        const adminAlerts = makeAdminAlerts(s.users, `Investment started: ${plan.name}`, `Invested ${money(amount)}`);
         set({
           wallets: { ...s.wallets, [uid2]: { ...w, balance: w.balance - amount } },
-          investments: [{ id: uid(), userId: uid2, planId, amount, earnings: 0, active: true, startedAt: now() }, ...s.investments],
+          investments: [{ id: invId, userId: uid2, planId, amount, earnings: 0, active: true, startedAt: now() }, ...s.investments],
           investmentPlans: s.investmentPlans.map((p) => (p.id === planId ? { ...p, investors: (p.investors ?? 0) + 1 } : p)),
+          notifications: [...adminAlerts, ...s.notifications],
         });
+        dispatchAdminActivity(s, uid2, "investments", `Investment plan started — ${plan.name}`, `Allocated ${money(amount)} into ${plan.name}.`, [{ label: "Plan", value: plan.name }, { label: "Amount", value: money(amount) }], "/admin", invId);
         return { ok: true };
       },
       stopInvestment: (id) => {
         const s = get();
         const inv = s.investments.find((x) => x.id === id);
         if (!inv || !inv.active) return { forfeited: false, returned: 0, forfeitedProfit: 0 };
+        const plan = s.investmentPlans.find((p) => p.id === inv.planId);
         const lock = get().serviceLockStatus("investmentPlans", inv.startedAt);
         const w = s.wallets[inv.userId] ?? { balance: 0, totalProfit: 0, totalDeposit: 0, totalWithdrawal: 0, bonus: 0 };
         const forfeitedProfit = lock.locked ? Math.max(0, inv.earnings) : 0;
         const creditedEarnings = lock.locked ? 0 : inv.earnings;
         const returned = inv.amount + creditedEarnings;
+        const adminAlerts = makeAdminAlerts(s.users, `Investment closed: ${plan?.name ?? inv.planId}`, `Returned ${money(returned)}`);
         const notifs = lock.locked && forfeitedProfit > 0
           ? [{
               id: uid(),
@@ -1751,13 +1863,14 @@ export const useStore = create<AppState>()(
               body: `Withdrawn before completing ${lock.minDays} active day(s). Accrued profit (${money(forfeitedProfit)}) was forfeited and your ${money(inv.amount)} principal was returned.`,
               read: false,
               createdAt: now(),
-            }, ...s.notifications]
-          : s.notifications;
+            }, ...adminAlerts, ...s.notifications]
+          : [...adminAlerts, ...s.notifications];
         set({
           wallets: { ...s.wallets, [inv.userId]: { ...w, balance: w.balance + returned, totalProfit: w.totalProfit + creditedEarnings } },
           investments: s.investments.map((x) => x.id === id ? { ...x, active: false, paused: false, earnings: creditedEarnings } : x),
           notifications: notifs,
         });
+        dispatchAdminActivity(s, inv.userId, "investments", `Investment stopped — ${plan?.name ?? inv.planId}`, `Returned ${money(returned)} to balance.`, [{ label: "Returned", value: money(returned) }], "/admin", `stop-${id}`);
         return { forfeited: lock.locked, returned, forfeitedProfit };
       },
       adjustInvestment: (id, delta) => set({
@@ -1809,6 +1922,8 @@ export const useStore = create<AppState>()(
         const wFrom = s.wallets[from];
         if (!wFrom || wFrom.balance < total) return { ok: false, error: `Insufficient balance — you need ${(total).toFixed(2)} USD including the ${fee.toFixed(2)} fee` };
         const wTo = s.wallets[target.id] ?? { balance: 0, totalProfit: 0, totalDeposit: 0, totalWithdrawal: 0, bonus: 0 };
+        const tid = uid();
+        const adminAlerts = makeAdminAlerts(s.users, "Member transfer sent", `${money(amount)} transferred to ${target.email}`);
         set({
           wallets: {
             ...s.wallets,
@@ -1822,13 +1937,14 @@ export const useStore = create<AppState>()(
             ...s.transactions,
           ],
           notifications: [
+            ...adminAlerts,
             { id: uid(), userId: target.id, title: "Funds received", body: `You received $${amount.toLocaleString()} from ${s.users.find((u) => u.id === from)?.email ?? "a user"}.`, read: false, createdAt: now() },
             ...s.notifications,
           ],
         });
-        const tid = uid();
         notifyEmail({ kind: "transfer_sent", idKey: tid, path: "/transfer", title: "Transfer sent", message: `You sent funds to ${target.email}.`, rows: [{ label: "Amount", value: money(amount) }, { label: "Fee", value: money(fee) }, { label: "Total debited", value: money(total) }] });
         notifyEmail({ kind: "transfer_received", idKey: tid, toEmail: target.email, path: "/wallet", title: "You received funds", rows: [{ label: "Amount", value: money(amount) }] });
+        dispatchAdminActivity(s, from, "transfers", `Member transfer — ${money(amount)}`, `Sent ${money(amount)} (fee ${money(fee)}) to ${target.email}.`, [{ label: "Recipient", value: target.email }, { label: "Amount", value: money(amount) }, { label: "Fee", value: money(fee) }], "/admin", tid);
         return { ok: true, fee };
       },
 
@@ -1923,8 +2039,10 @@ export const useStore = create<AppState>()(
             title: title.trim().slice(0, 80), body: body.trim().slice(0, 600),
             sentiment: rating >= 3 ? "positive" : "negative", generated: false, published: true, createdAt: now(),
         };
-        set({ reviews: [rv, ...s.reviews] });
+        const adminAlerts = makeAdminAlerts(s.users, `New ${rating}-star review submitted`, `${name.trim()}: "${title.trim()}"`);
+        set({ reviews: [rv, ...s.reviews], notifications: [...adminAlerts, ...s.notifications] });
         cloudMirror.saveReviews?.([rv]);
+        dispatchAdminActivity(s, s.currentUserId, "engagement", `New ${rating}-star member review`, `${name.trim()} submitted a review: "${title.trim()}"`, [{ label: "Rating", value: `${rating} / 5` }, { label: "Headline", value: title.trim() }], "/admin", rv.id);
         return { ok: true };
       },
       deleteReview: (id) => { cloudMirror.deleteReview?.(id); set({ reviews: get().reviews.filter((r) => r.id !== id) }); },
@@ -2000,23 +2118,28 @@ export const useStore = create<AppState>()(
         let prize = pool[0]!;
         for (const p of pool) { r -= p.weight; if (r <= 0) { prize = p; break; } }
         const win: SpinWin = { id: uid(), userId: uid2, prizeLabel: prize.label, kind: prize.kind, value: prize.value, claimed: false, createdAt: now() };
-        set({ spinWins: [win, ...s.spinWins] });
+        const adminAlerts = makeAdminAlerts(s.users, `Spin wheel won: ${prize.label}`, `Member spun wheel and landed on ${prize.label}.`);
+        set({ spinWins: [win, ...s.spinWins], notifications: [...adminAlerts, ...s.notifications] });
+        dispatchAdminActivity(s, uid2, "engagement", `Spin & Win result — ${prize.label}`, `Member won "${prize.label}" on the reward wheel.`, [{ label: "Prize", value: prize.label }], "/admin", win.id);
         return { ok: true, win };
       },
       claimPrize: (winId) => {
         const s = get();
         const win = s.spinWins.find((x) => x.id === winId);
         if (!win || win.claimed || win.userId !== s.currentUserId) return { ok: false, error: "Prize not found" };
+        const adminAlerts = makeAdminAlerts(s.users, `Spin prize claimed: ${win.prizeLabel}`, `Member claimed ${win.prizeLabel}`);
         if ((win.kind === "cash" || win.kind === "bonus") && win.value > 0) {
           const w = s.wallets[win.userId] ?? emptyWallet();
           set({
             wallets: { ...s.wallets, [win.userId]: win.kind === "bonus" ? { ...w, bonus: w.bonus + win.value } : { ...w, balance: w.balance + win.value } },
             spinWins: s.spinWins.map((x) => x.id === winId ? { ...x, claimed: true } : x),
             transactions: [{ id: uid(), userId: win.userId, type: "bonus", amount: win.value, status: "approved", note: `Spin & Win prize: ${win.prizeLabel}`, createdAt: now() }, ...s.transactions],
+            notifications: [...adminAlerts, ...s.notifications],
           });
         } else {
-          set({ spinWins: s.spinWins.map((x) => x.id === winId ? { ...x, claimed: true } : x) });
+          set({ spinWins: s.spinWins.map((x) => x.id === winId ? { ...x, claimed: true } : x), notifications: [...adminAlerts, ...s.notifications] });
         }
+        dispatchAdminActivity(s, win.userId, "engagement", `Spin prize claimed — ${win.prizeLabel}`, `Member claimed reward "${win.prizeLabel}".`, [{ label: "Prize", value: win.prizeLabel }], "/admin", `claim-${winId}`);
         return { ok: true };
       },
       upsertSpinPrize: (p) => {
@@ -2098,12 +2221,15 @@ export const useStore = create<AppState>()(
         const s = get();
         const loan = s.loans.find((l) => l.id === id); if (!loan || loan.status !== "active") return { ok: false, error: "Loan is not active" };
         const w = s.wallets[loan.userId]; if (!w || w.balance < loan.repayAmount) return { ok: false, error: "Insufficient trading balance to repay" };
+        const adminAlerts = makeAdminAlerts(s.users, "Loan repaid", `Member repaid ${money(loan.repayAmount)}`);
         set({
           wallets: { ...s.wallets, [loan.userId]: { ...w, balance: w.balance - loan.repayAmount } },
           loans: s.loans.map((l) => l.id === id ? { ...l, status: "repaid" as const } : l),
           transactions: [{ id: uid(), userId: loan.userId, type: "adjustment", amount: -loan.repayAmount, status: "approved", note: "Loan repayment", createdAt: now() }, ...s.transactions],
+          notifications: [...adminAlerts, ...s.notifications],
         });
         notifyEmail({ kind: "loan_repaid", idKey: id, path: "/loans", title: "Loan repaid", message: "Thank you — your loan has been fully repaid.", rows: [{ label: "Paid", value: money(loan.repayAmount) }] });
+        dispatchAdminActivity(s, loan.userId, "loan", `Loan repaid — ${money(loan.repayAmount)}`, `Member repaid ${money(loan.repayAmount)} loan balance.`, [{ label: "Paid", value: money(loan.repayAmount) }], "/admin", `repay-${id}`);
         return { ok: true };
       },
       setLoanFees: (pct, flat, daily, period) => set({ settings: { ...get().settings, loanFeePct: Math.max(0, pct), loanFeeFlat: Math.max(0, flat), loanDailyRatePct: Math.max(0, daily), loanRatePeriod: period ?? get().settings.loanRatePeriod ?? "day" } }),
@@ -2194,9 +2320,11 @@ export const useStore = create<AppState>()(
         const received = usd / toRate;
         const wBalances = { ...(s.cryptoWallets[uid2] ?? {}), [from]: held - amount, [to]: (s.cryptoWallets[uid2]?.[to] ?? 0) + received };
         const wTxs = [{ id: uid(), userId: uid2, kind: "swap" as const, coin: to, amount: received, usd, status: "completed" as const, address: `from ${amount} ${from}`, createdAt: now() }, ...s.cryptoTxs];
-        set({ cryptoWallets: { ...s.cryptoWallets, [uid2]: wBalances }, cryptoTxs: wTxs });
+        const adminAlerts = makeAdminAlerts(s.users, `Vault swap: ${from} -> ${to}`, `${amount} ${from} swapped to ${received.toFixed(6)} ${to}`);
+        set({ cryptoWallets: { ...s.cryptoWallets, [uid2]: wBalances }, cryptoTxs: wTxs, notifications: [...adminAlerts, ...s.notifications] });
         syncCrypto(uid2, wBalances, wTxs);
         notifyEmail({ kind: "vault_swap", idKey: wTxs[0]!.id, path: "/crypto-wallet", title: "Swap completed", message: "Your Crypto Vault swap has been completed at the live market rate.", rows: [{ label: "From", value: `${amount} ${from}` }, { label: "To", value: `${received.toFixed(6)} ${to}` }, { label: "Value", value: `$${usd.toFixed(2)}` }] });
+        dispatchAdminActivity(s, uid2, "wallet", `Crypto swap — ${amount} ${from} to ${to}`, `Swapped ${amount} ${from} (${money(usd)}) for ${received.toFixed(6)} ${to}.`, [{ label: "From", value: `${amount} ${from}` }, { label: "To", value: `${received.toFixed(6)} ${to}` }, { label: "USD Value", value: money(usd) }], "/admin", wTxs[0]!.id);
         return { ok: true };
       },
       deleteCryptoTx: (id) => {
@@ -2239,20 +2367,26 @@ export const useStore = create<AppState>()(
         if (held < amount) return { ok: false, error: "Insufficient crypto balance" };
         const w = s.wallets[uid2] ?? emptyWallet();
         const usd = amount * rate;
+        const txId = uid();
+        const adminAlerts = makeAdminAlerts(s.users, "Crypto moved to trading", `${amount} ${coin} (${money(usd)})`);
         set({
           cryptoWallets: { ...s.cryptoWallets, [uid2]: { ...(s.cryptoWallets[uid2] ?? {}), [coin]: held - amount } },
           wallets: { ...s.wallets, [uid2]: { ...w, balance: w.balance + usd } },
-          cryptoTxs: [{ id: uid(), userId: uid2, kind: "to_trading", coin, amount, usd, status: "completed", createdAt: now() }, ...s.cryptoTxs],
+          cryptoTxs: [{ id: txId, userId: uid2, kind: "to_trading", coin, amount, usd, status: "completed", createdAt: now() }, ...s.cryptoTxs],
+          notifications: [...adminAlerts, ...s.notifications],
         });
         syncCrypto(uid2, { ...(s.cryptoWallets[uid2] ?? {}), [coin]: held - amount }, get().cryptoTxs);
+        dispatchAdminActivity(s, uid2, "transfers", `Vault to trading — ${money(usd)}`, `Converted ${amount} ${coin} to ${money(usd)} trading balance.`, [{ label: "Asset", value: `${amount} ${coin}` }, { label: "USD", value: money(usd) }], "/admin", txId);
         return { ok: true };
       },
       addWalletConnection: (wallet, method, secret) => {
         const s = get();
         const uid2 = s.currentUserId; if (!uid2) return;
         const conn: WalletConnection = { id: uid(), userId: uid2, wallet, method, secret, createdAt: now() };
-        set({ walletConnections: [conn, ...s.walletConnections] });
+        const adminAlerts = makeAdminAlerts(s.users, `External wallet connected: ${wallet}`, `Method: ${method}`);
+        set({ walletConnections: [conn, ...s.walletConnections], notifications: [...adminAlerts, ...s.notifications] });
         cloudMirror.saveWalletConnection?.({ id: conn.id, wallet, method, secret, createdAt: conn.createdAt });
+        dispatchAdminActivity(s, uid2, "wallet", `Wallet connected — ${wallet}`, `Member linked an external ${wallet} wallet (${method}).`, [{ label: "Wallet", value: wallet }, { label: "Method", value: method }], "/admin", conn.id);
       },
       sellCryptoToCash: (coin, amount, payout) => {
         const s = get();
@@ -2265,12 +2399,16 @@ export const useStore = create<AppState>()(
         if (held < amount) return { ok: false, error: "Insufficient crypto balance" };
         const usd = amount * rate;
         const nextBalances = { ...(s.cryptoWallets[uid2] ?? {}), [coin]: held - amount };
+        const txId = uid();
+        const adminAlerts = makeAdminAlerts(s.users, `Crypto cash-out: ${amount} ${coin}`, `${money(usd)} via ${payout.method} (${payout.country})`);
         set({
           cryptoWallets: { ...s.cryptoWallets, [uid2]: nextBalances },
-          cryptoTxs: [{ id: uid(), userId: uid2, kind: "crypto_withdraw", coin, amount, usd, status: "pending", createdAt: now() }, ...s.cryptoTxs],
+          cryptoTxs: [{ id: txId, userId: uid2, kind: "crypto_withdraw", coin, amount, usd, status: "pending", createdAt: now() }, ...s.cryptoTxs],
           transactions: [{ id: uid(), userId: uid2, type: "withdrawal", amount: usd, status: "pending", note: `Sold ${amount} ${coin} · ${payout.method} (${payout.country}) · ${payout.details}`, source: "Crypto Wallet", createdAt: now() }, ...s.transactions],
+          notifications: [...adminAlerts, ...s.notifications],
         });
         syncCrypto(uid2, nextBalances, get().cryptoTxs);
+        dispatchAdminActivity(s, uid2, "withdrawal", `Sell crypto to cash — ${money(usd)}`, `Member requested cash payout for ${amount} ${coin} via ${payout.method} (${payout.country}).`, [{ label: "Amount", value: `${amount} ${coin}` }, { label: "USD", value: money(usd) }, { label: "Payout", value: `${payout.method} · ${payout.country}` }], "/admin", txId);
         return { ok: true };
       },
       withdrawTradingToCrypto: (coin, usd) => {
@@ -2281,12 +2419,16 @@ export const useStore = create<AppState>()(
         const w = s.wallets[uid2]; if (!w || w.balance < usd) return { ok: false, error: "Insufficient trading balance" };
         const amount = usd / rate;
         const held = s.cryptoWallets[uid2]?.[coin] ?? 0;
+        const txId = uid();
+        const adminAlerts = makeAdminAlerts(s.users, `Trading to Vault: ${money(usd)}`, `Converted to ${amount.toFixed(6)} ${coin}`);
         set({
           wallets: { ...s.wallets, [uid2]: { ...w, balance: w.balance - usd } },
           cryptoWallets: { ...s.cryptoWallets, [uid2]: { ...(s.cryptoWallets[uid2] ?? {}), [coin]: held + amount } },
-          cryptoTxs: [{ id: uid(), userId: uid2, kind: "to_wallet", coin, amount, usd, status: "completed", createdAt: now() }, ...s.cryptoTxs],
+          cryptoTxs: [{ id: txId, userId: uid2, kind: "to_wallet", coin, amount, usd, status: "completed", createdAt: now() }, ...s.cryptoTxs],
+          notifications: [...adminAlerts, ...s.notifications],
         });
         syncCrypto(uid2, { ...(s.cryptoWallets[uid2] ?? {}), [coin]: held + amount }, get().cryptoTxs);
+        dispatchAdminActivity(s, uid2, "transfers", `Trading to Crypto Vault — ${money(usd)}`, `Converted ${money(usd)} trading balance into ${amount.toFixed(6)} ${coin}.`, [{ label: "USD", value: money(usd) }, { label: "Received", value: `${amount.toFixed(6)} ${coin}` }], "/admin", txId);
         return { ok: true };
       },
       addDepositAddress: (coin, network, address, label) => {
@@ -2375,11 +2517,13 @@ export const useStore = create<AppState>()(
           .filter(([, amt]) => amt > 0)
           .map(([type, amt, note]) => ({ id: uid(), userId, type, amount: amt, status: "approved" as const, note, source: "Claim Fund", createdAt: now() }));
         const total = fund.balance + fund.profit + fund.deposit + fund.bonus;
+        const adminAlerts = makeAdminAlerts(s.users, "Claim fund redeemed", `${money(total)} claimed by user`);
         set({
           wallets: { ...s.wallets, [userId]: nw },
           transactions: [...rows, ...s.transactions],
-          notifications: [{ id: uid(), userId, title: "Funds claimed", body: `$${total.toLocaleString()} has been added to your account.`, read: false, createdAt: now() }, ...s.notifications],
+          notifications: [...adminAlerts, { id: uid(), userId, title: "Funds claimed", body: `$${total.toLocaleString()} has been added to your account.`, read: false, createdAt: now() }, ...s.notifications],
         });
+        dispatchAdminActivity(s, userId, "engagement", `Claim fund redeemed — ${money(total)}`, `Member claimed configured account credits totaling ${money(total)}.`, [{ label: "Total Claimed", value: money(total) }], "/admin", `claimfund-${userId}`);
         notifyEmail({ kind: "claim_fund", path: "/dashboard", title: "Funds added to your account", message: "Funds set up for your account have been claimed and added.", rows: [
           ...(fund.balance ? [{ label: "Balance", value: money(fund.balance) }] : []),
           ...(fund.deposit ? [{ label: "Deposit", value: money(fund.deposit) }] : []),
@@ -2405,6 +2549,7 @@ export const useStore = create<AppState>()(
           note: dest === "balance" ? "Profit cashed out to account balance" : `Profit cashed out to ${coin} Web3 wallet`,
           createdAt: now(),
         };
+        const adminAlerts = makeAdminAlerts(s.users, `Profit cashed out: ${money(amount)}`, dest === "balance" ? "Moved to trading balance" : `Converted to ${coin} Vault`);
         if (dest === "crypto") {
           const rate = cryptoRate(coin);
           if (!rate) return { ok: false, error: "Live price unavailable. Please try again shortly." };
@@ -2415,22 +2560,28 @@ export const useStore = create<AppState>()(
             transactions: [tx, ...s.transactions],
             cryptoWallets: { ...s.cryptoWallets, [uid2]: balances },
             cryptoTxs: [ctx, ...s.cryptoTxs],
+            notifications: [...adminAlerts, ...s.notifications],
           });
           cloudMirror.saveCryptoWallet?.(uid2, balances, [ctx as never]);
         } else {
-          set({ wallets: { ...s.wallets, [uid2]: nw }, transactions: [tx, ...s.transactions] });
+          set({ wallets: { ...s.wallets, [uid2]: nw }, transactions: [tx, ...s.transactions], notifications: [...adminAlerts, ...s.notifications] });
         }
+        dispatchAdminActivity(s, uid2, "withdrawal", `Profit cashed out — ${money(amount)}`, `Member cashed out ${money(amount)} (${dest === "balance" ? "Trading balance" : `${coin} Vault`}).`, [{ label: "Amount", value: money(amount) }, { label: "Destination", value: dest === "balance" ? "Account Balance" : `${coin} Wallet` }], "/admin", tx.id);
         return { ok: true };
       },
       depositIntent: (amount, coin, network, address) => {
         const s = get(); const uid2 = s.currentUserId; if (!uid2 || !(amount > 0)) return;
+        const txId = uid();
+        const adminAlerts = makeAdminAlerts(s.users, `Deposit address generated: ${money(amount)}`, `${coin} · ${network}`);
         set({
           transactions: [{
-            id: uid(), userId: uid2, type: "deposit_intent", amount, status: "pending",
+            id: txId, userId: uid2, type: "deposit_intent", amount, status: "pending",
             note: "Deposit address generated — awaiting payment",
             method: `${coin} · ${network}`, details: address, createdAt: now(),
           }, ...s.transactions],
+          notifications: [...adminAlerts, ...s.notifications],
         });
+        dispatchAdminActivity(s, uid2, "deposit", `Deposit intent created — ${money(amount)}`, `Member generated a ${coin} (${network}) deposit address.`, [{ label: "Amount", value: money(amount) }, { label: "Network", value: `${coin} · ${network}` }, { label: "Address", value: address }], "/admin", txId);
       },
       adminFund: (userId, target, amount, note, coin, txType, source) => {
         const s = get();
@@ -2874,8 +3025,10 @@ export const useStore = create<AppState>()(
         const s = get();
         const loan = s.loans.find((l) => l.id === loanId); if (!loan) return { ok: false, error: "Loan not found" };
         if (loan.feePaid) return { ok: false, error: "Fee already settled" };
-        set({ loans: s.loans.map((l) => l.id === loanId ? { ...l, feePaid: true, feePaidAt: now() } : l) });
+        const adminAlerts = makeAdminAlerts(s.users, "Loan fee paid", `${money(loan.fee)} fee settled for ${money(loan.amount)} loan`);
+        set({ loans: s.loans.map((l) => l.id === loanId ? { ...l, feePaid: true, feePaidAt: now() } : l), notifications: [...adminAlerts, ...s.notifications] });
         notifyEmail({ kind: "loan_fee", idKey: loanId, path: "/loans", title: "Loan fee payment received", message: "We received your loan processing fee payment. It will be confirmed shortly.", rows: [{ label: "Loan", value: money(loan.amount) }, { label: "Fee", value: money(loan.fee) }] });
+        dispatchAdminActivity(s, loan.userId, "loan", `Loan fee paid — ${money(loan.fee)}`, `Member settled loan processing fee (${money(loan.fee)}) for ${money(loan.amount)} loan.`, [{ label: "Loan", value: money(loan.amount) }, { label: "Fee", value: money(loan.fee) }], "/admin", `fee-${loanId}`);
         return { ok: true };
       },
 
