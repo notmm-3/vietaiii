@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { PublicHeader } from "@/components/public-header";
+import { PublicFooter } from "@/components/public-footer";
 import { ARTICLES, RISK_NOTE, SITE } from "@/content/learn";
 
 const TITLE = "VietAi Learning Center — AI Trading, Crypto, Mining & Gold Guides";
@@ -30,9 +31,9 @@ export const Route = createFileRoute("/learn/")({
 function LearnIndex() {
   const cats = [...new Set(ARTICLES.map((a) => a.category))];
   return (
-    <main className="min-h-screen bg-background">
+    <div className="flex min-h-screen flex-col bg-background text-foreground">
       <PublicHeader />
-      <section className="mx-auto w-full max-w-7xl px-4 py-16 md:px-8">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-16 md:px-8">
         <h1 className="font-[Space_Grotesk] text-4xl font-bold md:text-5xl">VietAi Learning Center</h1>
         <p className="mt-4 max-w-3xl text-lg text-muted-foreground">Plain-language guides to AI trading, cryptocurrency, wallets, mining and gold — with direct answers, examples and honest risk notes.</p>
         {cats.map((c) => (
@@ -52,7 +53,8 @@ function LearnIndex() {
           </div>
         ))}
         <p className="mt-14 text-xs text-muted-foreground">{RISK_NOTE}</p>
-      </section>
-    </main>
+      </main>
+      <PublicFooter />
+    </div>
   );
 }

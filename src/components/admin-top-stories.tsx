@@ -30,7 +30,12 @@ export function TopStoriesTab() {
   };
   const onRefresh = async (clear: boolean) => {
     setBusy(true);
-    try { const r = await refresh({ data: { clear } }); r.ok ? toast.success(`Fetched ${r.count} stories`) : toast.error(r.error || "Refresh failed"); await reload(); }
+    try {
+      const r = await refresh({ data: { clear } });
+      if (r.ok) toast.success(`Fetched ${r.count} stories`);
+      else toast.error(r.error || "Refresh failed");
+      await reload();
+    }
     catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   };
 

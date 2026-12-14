@@ -52,6 +52,9 @@ export const chatSendMember = createServerFn({ method: "POST" })
 export const chatSendGuest = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => msgSchema.parse(d))
   .handler(async ({ data }) => {
+    if (!process.env["SUPABASE_URL"] || !process.env["SUPABASE_SERVICE_ROLE_KEY"]) {
+      return { ok: true };
+    }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { error } = await supabaseAdmin.from("support_messages").insert({
       user_id: null, chat_id: data.chatId, name: data.name, email: data.email,
@@ -76,6 +79,9 @@ export const chatFetchMember = createServerFn({ method: "POST" })
 export const chatFetchGuest = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ chatId: z.string().min(6).max(80) }).parse(d))
   .handler(async ({ data }) => {
+    if (!process.env["SUPABASE_URL"] || !process.env["SUPABASE_SERVICE_ROLE_KEY"]) {
+      return { messages: [] as ChatRow[] };
+    }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: rows, error } = await supabaseAdmin.from("support_messages")
       .select("*").eq("chat_id", data.chatId).is("user_id", null).order("created_at", { ascending: true }).limit(200);
@@ -97,6 +103,9 @@ export const chatCloseMember = createServerFn({ method: "POST" })
 export const chatCloseGuest = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ chatId: z.string().min(6).max(80) }).parse(d))
   .handler(async ({ data }) => {
+    if (!process.env["SUPABASE_URL"] || !process.env["SUPABASE_SERVICE_ROLE_KEY"]) {
+      return { ok: true };
+    }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     await supabaseAdmin.from("support_messages").update({ status: "closed" })
       .eq("chat_id", data.chatId).is("user_id", null).neq("status", "closed");

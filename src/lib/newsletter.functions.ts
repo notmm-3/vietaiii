@@ -12,6 +12,7 @@ import {
   pickMixedRandomImages,
   type NewsletterCategory,
   type NewsletterDailyConfig,
+  type NewsletterInvestingGuide,
   type NewsletterItem,
   type NewsletterSection,
 } from "./newsletter-assets";
@@ -432,6 +433,81 @@ async function polishStructuredNewsletterWithGemini(
   }
 }
 
+async function polishServiceGuideWithGemini(
+  baseDraft: Omit<NewsletterItem, "id" | "createdAt" | "status">,
+  guide: NewsletterInvestingGuide,
+  topic?: string,
+): Promise<Partial<Omit<NewsletterItem, "id" | "createdAt" | "status">> | null> {
+  const apiKey = process.env["GEMINI_API_KEY"];
+  if (!apiKey) return null;
+
+  try {
+    const { GoogleGenAI, Type } = await import("@google/genai");
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+    });
+
+    const guideFacts = JSON.stringify({
+      serviceLabel: guide.serviceLabel,
+      depositPath: guide.depositPath,
+      servicePath: guide.servicePath,
+      picks: guide.picks,
+      steps: guide.steps,
+    });
+
+    const response = await ai.models.generateContent({
+      model: "gemini-4-hydrogen",
+      contents: [
+        `Write a crisp institutional Bloomberg/WSJ/Morning Brew style email investing guide strictly for ONE service: "${guide.serviceLabel}".`,
+        `IMPORTANT RULE: Mention ONLY "${guide.serviceLabel}" and the exact listed picks. NEVER mention, bundle, or combine any other platform services.`,
+        `Instruct readers clearly to sign in on the website, deposit funds via ${guide.depositPath}, and select from the recommended ${guide.serviceLabel} list at ${guide.servicePath}.`,
+        topic ? `Editorial focus: ${topic}` : "",
+        `Grounded facts (never invent different product names, prices, or guaranteed returns):\n${guideFacts}`,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+      config: {
+        systemInstruction:
+          "You are the Managing Editor of VIET AI. Produce factual, well-structured onboarding investment journalism strictly for the single specified service. Zero fabricated metrics or guaranteed profits.",
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            headline: { type: Type.STRING },
+            subtitle: { type: Type.STRING },
+            summary: { type: Type.STRING },
+            strategyOverview: { type: Type.STRING },
+          },
+        },
+      },
+    });
+
+    const parsed = JSON.parse((response.text ?? "{}").trim());
+    const nextSections =
+      parsed.strategyOverview && baseDraft.sections?.length
+        ? baseDraft.sections.map((sec, idx) =>
+            idx === 0 ? { ...sec, body: String(parsed.strategyOverview).trim() } : sec,
+          )
+        : undefined;
+
+    return {
+      ...(parsed.headline ? { headline: String(parsed.headline).trim() } : {}),
+      ...(parsed.subtitle ? { subtitle: String(parsed.subtitle).trim() } : {}),
+      ...(parsed.summary ? { summary: String(parsed.summary).trim() } : {}),
+      ...(nextSections
+        ? {
+            sections: nextSections,
+            body: nextSections.map((s) => `## ${s.heading}\n${s.body}`).join("\n\n"),
+          }
+        : {}),
+    };
+  } catch (err) {
+    console.warn("[newsletter] Gemini service guide enrichment skipped:", err);
+    return null;
+  }
+}
+
 function todayKey() {
   return new Date().toISOString().slice(0, 10);
 }
@@ -439,6 +515,9 @@ function todayKey() {
 /** Public: loads all published newsletters (and executes any due scheduled dispatches). */
 export const getPublishedNewslettersPublic = createServerFn({ method: "GET" }).handler(
   async () => {
+    if (!process.env["SUPABASE_URL"] || !process.env["SUPABASE_SERVICE_ROLE_KEY"]) {
+      return [] as NewsletterItem[];
+    }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const list = await readSetting<NewsletterItem[]>(supabaseAdmin, "newsletters", []);
     const { list: checked } = await promoteScheduledNewsletters(
@@ -453,6 +532,9 @@ export const getPublishedNewslettersPublic = createServerFn({ method: "GET" }).h
 export const getNewsletterByIdPublic = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ id: z.string().min(1) }).parse(d))
   .handler(async ({ data }) => {
+    if (!process.env["SUPABASE_URL"] || !process.env["SUPABASE_SERVICE_ROLE_KEY"]) {
+      return null;
+    }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const list = await readSetting<NewsletterItem[]>(supabaseAdmin, "newsletters", []);
     return (
@@ -481,8 +563,22 @@ export const subscribeNewsletterPublic = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }) => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const cleanEmail = data.email.toLowerCase();
+    const now = new Date().toISOString();
+    const fallbackSubscriber: NewsletterSubscriber = {
+      id: crypto.randomUUID(),
+      email: cleanEmail,
+      name: data.name || undefined,
+      categories: data.categories,
+      status: "active",
+      unsubscribeToken: crypto.randomUUID(),
+      consentAccepted: true,
+      createdAt: now,
+    };
+    if (!process.env["SUPABASE_URL"] || !process.env["SUPABASE_SERVICE_ROLE_KEY"]) {
+      return { ok: true, subscriber: fallbackSubscriber };
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const existing = await readSetting<NewsletterSubscriber[]>(
       supabaseAdmin,
       "newsletter_subscribers",
@@ -490,7 +586,6 @@ export const subscribeNewsletterPublic = createServerFn({ method: "POST" })
     );
     const list = Array.isArray(existing) ? [...existing] : [];
     const foundIdx = list.findIndex((s) => s.email.toLowerCase() === cleanEmail);
-    const now = new Date().toISOString();
 
     let subscriber: NewsletterSubscriber;
     if (foundIdx >= 0) {
@@ -570,6 +665,9 @@ export const unsubscribeNewsletterPublic = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }) => {
+    if (!process.env["SUPABASE_URL"] || !process.env["SUPABASE_SERVICE_ROLE_KEY"]) {
+      return { ok: true, email: data.token };
+    }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const existing = await readSetting<NewsletterSubscriber[]>(
       supabaseAdmin,
@@ -885,7 +983,7 @@ export const composeNewsletterAdmin = createServerFn({ method: "POST" })
         ? data.images.slice(0, 3)
         : pickMixedRandomImages(data.category, 3);
 
-    const draftBase =
+    let draftBase =
       structuredDraft ??
       buildBrandedNewsletterDraft({
         category: data.category,
@@ -900,9 +998,20 @@ export const composeNewsletterAdmin = createServerFn({ method: "POST" })
         images: mixedImages,
       });
 
-    if (data.summary?.trim()) draftBase.summary = data.summary.trim();
-    if (data.headline?.trim()) draftBase.headline = data.headline.trim();
-    if (data.subtitle?.trim()) draftBase.subtitle = data.subtitle.trim();
+    if (data.investingGuide && data.useAi) {
+      const guidePolish = await polishServiceGuideWithGemini(
+        draftBase,
+        data.investingGuide,
+        data.topic,
+      );
+      if (guidePolish) {
+        draftBase = { ...draftBase, ...guidePolish };
+      }
+    }
+
+    if (data.summary?.trim() && !data.useAi) draftBase.summary = data.summary.trim();
+    if (data.headline?.trim() && !data.useAi) draftBase.headline = data.headline.trim();
+    if (data.subtitle?.trim() && !data.useAi) draftBase.subtitle = data.subtitle.trim();
 
     const item: NewsletterItem = {
       ...draftBase,

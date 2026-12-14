@@ -965,7 +965,7 @@ const emeraldBtn = {
 const guidePickCard = {
   backgroundColor: '#f8fafc',
   border: '1px solid #cbd5e1',
-  borderLeft: '3px solid #047857',
+  borderTop: '3px solid #047857',
   borderRadius: '4px',
   padding: '11px 14px',
   marginBottom: '8px',

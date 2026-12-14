@@ -53,6 +53,13 @@ function Dashboard() {
   );
   const kycStatus = useStore((s) => s.kyc[user.id]?.status);
   const [cashOutOpen, setCashOutOpen] = useState(false);
+  const [hasDispatches, setHasDispatches] = useState(false);
+
+  useEffect(() => {
+    void loadPublishedNewsletters()
+      .then((list) => setHasDispatches(list.length > 0))
+      .catch(() => {});
+  }, []);
 
   const trade = (side: "buy" | "sell") => {
     const amt = Number(amount);
@@ -73,12 +80,6 @@ function Dashboard() {
     </div>
   );
 
-  const [hasDispatches, setHasDispatches] = useState(false);
-  useEffect(() => {
-    void loadPublishedNewsletters()
-      .then((list) => setHasDispatches(list.length > 0))
-      .catch(() => {});
-  }, []);
   return (
     <div className="space-y-4">
       <ConnectWalletDialog open={connectOpen} onOpenChange={setConnectOpen} />

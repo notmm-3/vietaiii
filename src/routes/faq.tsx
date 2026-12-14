@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { PublicHeader } from "@/components/public-header";
+import { PublicFooter } from "@/components/public-footer";
 import { RISK_NOTE, SITE, SITE_FAQS } from "@/content/learn";
 
 const TITLE = "VietAi FAQ — Answers About AI Trading, Wallets, Mining & Gold";
@@ -27,9 +28,9 @@ export const Route = createFileRoute("/faq")({
 
 function FaqPage() {
   return (
-    <main className="min-h-screen bg-background">
+    <div className="flex min-h-screen flex-col bg-background text-foreground">
       <PublicHeader />
-      <section className="mx-auto w-full max-w-4xl px-4 py-16 md:px-8">
+      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-16 md:px-8">
         <h1 className="font-[Space_Grotesk] text-4xl font-bold md:text-5xl">Frequently Asked Questions</h1>
         <p className="mt-4 text-lg text-muted-foreground">Clear answers about VietAi. For in-depth guides visit the <Link to="/learn" className="text-primary underline">Learning Center</Link>.</p>
         {SITE_FAQS.map((f) => (
@@ -39,7 +40,8 @@ function FaqPage() {
           </div>
         ))}
         <p className="mt-12 text-xs text-muted-foreground">{RISK_NOTE}</p>
-      </section>
-    </main>
+      </main>
+      <PublicFooter />
+    </div>
   );
 }

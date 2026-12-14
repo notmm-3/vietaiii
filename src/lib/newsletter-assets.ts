@@ -1155,13 +1155,15 @@ export function buildServiceGuideNewsletterDraft(input: {
   topic?: string;
   headline?: string;
   subtitle?: string;
+  summary?: string;
+  body?: string;
   images?: string[];
   baseUrl?: string;
 }): Omit<NewsletterItem, "id" | "createdAt" | "status"> {
   const meta = NEWSLETTER_SERVICE_META[input.serviceKey];
   const siteBase = (input.baseUrl || "https://vietai.dev").replace(/\/$/, "");
   const picks =
-    input.picks && input.picks.length > 0 ? input.picks.slice(0, 4) : [meta.fallbackPick];
+    input.picks && input.picks.length > 0 ? input.picks.slice(0, 6) : [meta.fallbackPick];
   const primary = picks[0]!;
   const namesList = picks.map((p) => p.name).join(", ");
   const additionalSuffix = picks.length > 1 ? ` + ${picks.length - 1} More` : "";
@@ -1184,16 +1186,17 @@ export function buildServiceGuideNewsletterDraft(input: {
   const headline = input.headline?.trim() || headlineMap[input.serviceKey];
   const subtitle =
     input.subtitle?.trim() ||
-    `${meta.label} Onboarding Edition · Visit vietai.dev, Fund Wallet & Select ${namesList} · ${dateLabel}`;
+    `${meta.label} Onboarding Edition · Visit ${siteBase.replace(/^https?:\/\//, "")}, Fund Wallet & Choose ${namesList} · ${dateLabel}`;
 
   const summary =
-    `Step-by-step investor briefing for ${meta.label}. Sign into ${siteBase}, complete a deposit on your account dashboard, and select ${namesList} to put your capital to work under transparent live tracking.`;
+    input.summary?.trim() ||
+    `Standalone investor guide strictly for ${meta.label}. Access ${siteBase}, deposit funds into your wallet (${siteBase}/deposit), and select ${namesList} from the live ${meta.label} catalog to begin automated execution under transparent performance tracking.`;
 
   const steps: string[] = [
     `Visit ${siteBase}/auth and sign in or create your VIET AI account.`,
     `Open Deposit Funds (${siteBase}/deposit) and fund your wallet using Crypto or Bank Transfer.`,
-    `Go to ${meta.label} (${siteBase}${meta.servicePath}) from the sidebar or quick actions.`,
-    `Choose ${namesList}, set your capital allocation, and activate automated tracking.`,
+    `Navigate to ${meta.label} (${siteBase}${meta.servicePath}) from your dashboard navigation.`,
+    `Select ${namesList}, set your capital allocation, and activate live automated trading.`,
   ];
 
   const investingGuide: NewsletterInvestingGuide = {
@@ -1252,7 +1255,9 @@ export function buildServiceGuideNewsletterDraft(input: {
     headline,
     subtitle,
     summary,
-    body: sections.map((s) => `## ${s.heading}\n${s.body}`).join("\n\n"),
+    body:
+      input.body?.trim() ||
+      sections.map((s) => `## ${s.heading}\n${s.body}`).join("\n\n"),
     sections,
     readTime: "4 min read",
     highlightLabel: `Recommended ${meta.pickNoun}`,

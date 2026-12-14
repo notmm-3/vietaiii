@@ -4,7 +4,8 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Logo } from "@/components/logo";
+import { PublicHeader } from "@/components/public-header";
+import { PublicFooter } from "@/components/public-footer";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { LongForm } from "@/components/long-form";
 
@@ -144,10 +145,14 @@ function Page() {
 
   if (!product) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-24 text-center">
-        <h1 className="font-[Space_Grotesk] text-3xl font-bold">Page not found</h1>
-        <p className="mt-2 text-muted-foreground">We couldn&apos;t find that platform product.</p>
-        <Button asChild className="mt-6"><Link to="/">Back to home</Link></Button>
+      <div className="flex min-h-screen flex-col bg-background text-foreground">
+        <PublicHeader />
+        <main className="mx-auto flex max-w-3xl flex-1 flex-col items-center justify-center px-4 py-24 text-center">
+          <h1 className="font-[Space_Grotesk] text-3xl font-bold">Page not found</h1>
+          <p className="mt-2 text-muted-foreground">We couldn&apos;t find that platform product.</p>
+          <Button asChild className="mt-6 whitespace-nowrap shrink-0"><Link to="/">Back to home</Link></Button>
+        </main>
+        <PublicFooter />
       </div>
     );
   }
@@ -155,19 +160,10 @@ function Page() {
   const active = openIdx !== null ? product.features[openIdx] : undefined;
 
   return (
-    <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-40 border-b border-border/40 bg-background/80 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 md:px-8">
-          <Logo />
-          <div className="flex items-center gap-2">
-            <Button asChild variant="ghost" size="sm"><Link to="/">Home</Link></Button>
-            <Button asChild size="sm" className="gradient-primary text-primary-foreground">
-              <Link to="/auth" search={{ mode: "register" }}>Get Started</Link>
-            </Button>
-          </div>
-        </div>
-      </header>
+    <div className="flex min-h-screen flex-col bg-background text-foreground">
+      <PublicHeader />
 
+      <main className="flex-1">
       <section className="relative overflow-hidden border-b border-border/40">
         <img src={product.image} alt={`${product.name} on VIET AI`} className="absolute inset-0 h-full w-full object-cover opacity-20" loading="lazy" />
         <div className="relative mx-auto max-w-7xl px-4 py-16 md:px-8 md:py-24">
@@ -176,10 +172,10 @@ function Page() {
           <p className="mt-3 max-w-2xl text-lg text-muted-foreground">{product.tagline}</p>
           <p className="mt-3 max-w-2xl text-sm text-muted-foreground">{product.intro}</p>
           <div className="mt-6 flex flex-wrap gap-3">
-            <Button asChild size="lg" className="gradient-primary text-primary-foreground">
+            <Button asChild size="lg" className="gradient-primary text-primary-foreground whitespace-nowrap shrink-0">
               <Link to="/auth" search={{ mode: "register" }}>Start now <ArrowRight className="ml-2 h-4 w-4" /></Link>
             </Button>
-            <Button asChild size="lg" variant="outline"><Link to="/auth" search={{ mode: "login" }}>Sign in</Link></Button>
+            <Button asChild size="lg" variant="outline" className="whitespace-nowrap shrink-0"><Link to="/auth" search={{ mode: "login" }}>Sign in</Link></Button>
           </div>
         </div>
       </section>
@@ -214,11 +210,14 @@ function Page() {
         <Card className="glass-card gradient-primary p-8 text-center text-primary-foreground">
           <h2 className="font-[Space_Grotesk] text-2xl font-bold md:text-3xl">Ready to use {product.name}?</h2>
           <p className="mx-auto mt-2 max-w-xl opacity-90">Create a free VIET AI account and activate it in minutes.</p>
-          <Button asChild size="lg" className="mt-6 bg-background text-foreground hover:bg-background/90">
+          <Button asChild size="lg" className="mt-6 bg-background text-foreground hover:bg-background/90 whitespace-nowrap shrink-0">
             <Link to="/auth" search={{ mode: "register" }}>Create Free Account</Link>
           </Button>
         </Card>
       </section>
+      </main>
+
+      <PublicFooter />
 
       <Dialog open={openIdx !== null} onOpenChange={(v) => !v && setOpenIdx(null)}>
         <DialogContent className="sm:max-w-lg">
@@ -232,7 +231,7 @@ function Page() {
               <li key={s} className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-success" />{s}</li>
             ))}
           </ul>
-          <Button asChild className="w-full gradient-primary text-primary-foreground">
+          <Button asChild className="w-full gradient-primary text-primary-foreground whitespace-nowrap">
             <Link to="/auth" search={{ mode: "register" }}>Get started</Link>
           </Button>
         </DialogContent>

@@ -110,6 +110,9 @@ async function cmcUsage(key: string) {
 
 /** Public: active display rates + crypto reference prices (cached server-side; never exposes keys). */
 export const getFxRates = createServerFn({ method: "GET" }).handler(async () => {
+  if (!process.env["SUPABASE_URL"] || !process.env["SUPABASE_SERVICE_ROLE_KEY"]) {
+    return { enabled: false, rates: {} as Record<string, number>, updated: null as string | null, crypto: {} as Record<string, CryptoQuote>, defaultCurrency: "USD" };
+  }
   const admin = await adminClient();
   const cfg = await readSite(admin);
   let rates: Record<string, number> = {};

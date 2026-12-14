@@ -106,6 +106,9 @@ const EMPTY: Cache = { fetchedAt: null, lastAttempt: null, error: null, stories:
 
 /** Public: cached top stories shared by all visitors. */
 export const getTopStories = createServerFn({ method: "GET" }).handler(async () => {
+  if (!process.env["SUPABASE_URL"] || !process.env["SUPABASE_SERVICE_ROLE_KEY"]) {
+    return { enabled: false, stories: [] as Story[], fetchedAt: null, error: null };
+  }
   const admin = await getAdminClient();
   const cfg = await readCfg(admin);
   if (!cfg.enabled) return { enabled: false, stories: [] as Story[], fetchedAt: null, error: null };

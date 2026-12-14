@@ -6,16 +6,16 @@ export const Route = createFileRoute("/")({
     const url = "https://vietai.dev";
     return {
       meta: [
-        { title: "VietAi — Global Stock Market Investment & Market Intelligence" },
-        { name: "description", content: "Explore global stock markets, US and international equities, AI-powered market analysis, portfolio insights and digital financial services on VietAi." },
-        { name: "keywords", content: "crypto trading, AI trading bots, copy trading, premium signals, crypto mining, bitcoin, ethereum, VIET AI" },
+        { title: "VIET AI — Professional Crypto Trading Platform" },
+        { name: "description", content: "Trade global markets with confidence. AI bots, copy trading, crypto vaults, cloud & gold mining, and premium signals on VIET AI." },
+        { name: "keywords", content: "crypto trading, AI trading bots, copy trading, premium signals, crypto mining, gold mining, bitcoin, ethereum, VIET AI" },
         { name: "author", content: "VIET AI" },
         { name: "robots", content: "index, follow" },
         { name: "twitter:card", content: "summary_large_image" },
-        { name: "twitter:title", content: "VietAi — Global Stock Market Investment & Market Intelligence" },
-        { name: "twitter:description", content: "Invest in global markets with market research, portfolio insights and modern investment technology." },
-        { property: "og:title", content: "VietAi — Global Stock Market Investment & Market Intelligence" },
-        { property: "og:description", content: "Invest in global markets with market research, portfolio insights and modern investment technology." },
+        { name: "twitter:title", content: "VIET AI — Professional Crypto Trading Platform" },
+        { name: "twitter:description", content: "Trade global markets with confidence. AI bots, copy trading, and premium signals." },
+        { property: "og:title", content: "VIET AI — Professional Crypto Trading Platform" },
+        { property: "og:description", content: "Trade global markets with confidence. AI bots, copy trading, and premium signals." },
         { property: "og:type", content: "website" },
         { property: "og:url", content: url },
         { property: "og:site_name", content: "VIET AI" },

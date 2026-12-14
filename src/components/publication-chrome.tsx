@@ -3,6 +3,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { Menu, X, CheckCircle2, ArrowRight, Mail } from "lucide-react";
 import type { GlobalCryptoStats, MarketQuote } from "@/lib/financial-feed.types";
 import { subscribeNewsletterPublic } from "@/lib/newsletter.functions";
+import { saveLocalSubscriberFallback } from "@/lib/newsletter-client";
 import { useStore } from "@/lib/store";
 
 const NAV_LINKS = [
@@ -50,6 +51,7 @@ export function PublicationHeader({
     month: "short",
     day: "numeric",
     year: "numeric",
+    timeZone: "UTC",
   });
 
   return (
@@ -264,7 +266,7 @@ export function NewsletterSignupCard({
     }
     setSubmitting(true);
     try {
-      await subscribeNewsletterPublic({
+      const res = await subscribeNewsletterPublic({
         data: {
           email: email.trim(),
           name: name.trim() || undefined,
@@ -272,6 +274,9 @@ export function NewsletterSignupCard({
           consentAccepted: consent,
         },
       });
+      if (res?.subscriber) {
+        saveLocalSubscriberFallback(res.subscriber);
+      }
       setDoneEmail(email.trim());
       setEmail("");
       setName("");

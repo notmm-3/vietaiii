@@ -5,6 +5,7 @@ import {
   generateDailyBriefingAdmin,
   getNewslettersAdmin,
   getPublishedNewsletters,
+  getPublishedNewslettersPublic,
   getSubscribersAdmin,
   removeSubscriberAdmin,
   saveNewsletterDailyConfig,
@@ -13,10 +14,12 @@ import {
   type NewsletterCampaignMetrics,
   type NewsletterSubscriber,
 } from "./newsletter.functions";
+import { getLiveFinancialFeed } from "./financial-feed.functions";
 import {
   NEWSLETTER_SERVICE_ORDER,
   buildBrandedNewsletterDraft,
   buildServiceGuideNewsletterDraft,
+  buildStructuredNewsletterFromFeed,
   pickMixedRandomImages,
   parseNewsletterSections,
   type NewsletterCategory,
@@ -40,12 +43,63 @@ export type { NewsletterSubscriber, NewsletterCampaignMetrics };
 
 const LS_ITEMS_KEY = "vietai-newsletters-local-v1";
 const LS_CFG_KEY = "vietai-newsletter-daily-cfg-v1";
+const LS_SUBS_KEY = "vietai-newsletter-subscribers-local-v1";
 
 const DEFAULT_CFG: NewsletterDailyConfig = {
   dailyAutoEnabled: true,
   defaultCategory: "ai_systems",
   autoHugeAmount: 2500000,
 };
+
+function readLocalSubscribers(): NewsletterSubscriber[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(LS_SUBS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalSubscribers(subs: NewsletterSubscriber[]) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(LS_SUBS_KEY, JSON.stringify(subs.slice(0, 500)));
+  } catch {
+    // ignore
+  }
+}
+
+export function saveLocalSubscriberFallback(sub: NewsletterSubscriber) {
+  const existing = readLocalSubscribers();
+  const idx = existing.findIndex(
+    (s) => s.email.toLowerCase() === sub.email.toLowerCase(),
+  );
+  if (idx >= 0) {
+    existing[idx] = { ...existing[idx]!, ...sub, status: "active" };
+  } else {
+    existing.unshift(sub);
+  }
+  writeLocalSubscribers(existing);
+}
+
+export function unsubscribeLocalSubscriberFallback(tokenOrEmail: string): string {
+  const existing = readLocalSubscribers();
+  const needle = tokenOrEmail.trim().toLowerCase();
+  const idx = existing.findIndex(
+    (s) => s.unsubscribeToken.toLowerCase() === needle || s.email.toLowerCase() === needle,
+  );
+  if (idx < 0) return "";
+  const updated = [...existing];
+  updated[idx] = {
+    ...updated[idx]!,
+    status: "unsubscribed",
+    unsubscribedAt: new Date().toISOString(),
+  };
+  writeLocalSubscribers(updated);
+  return updated[idx]!.email;
+}
 
 function readLocalItems(): NewsletterItem[] {
   if (typeof window === "undefined") return [];
@@ -171,10 +225,24 @@ export async function loadAdminNewsletters(): Promise<{
 }
 
 export async function loadPublishedNewsletters(): Promise<NewsletterItem[]> {
+  const localPublished = readLocalItems().filter((n) => n.status === "published");
   try {
-    return await getPublishedNewsletters({});
+    const remote = await getPublishedNewsletters({});
+    const seen = new Set(remote.map((i) => i.id));
+    return [...remote, ...localPublished.filter((i) => !seen.has(i.id))];
   } catch {
-    return readLocalItems().filter((n) => n.status === "published");
+    return localPublished;
+  }
+}
+
+export async function loadPublicNewsletterArchive(): Promise<NewsletterItem[]> {
+  const localPublished = readLocalItems().filter((n) => n.status === "published");
+  try {
+    const remote = await getPublishedNewslettersPublic({});
+    const seen = new Set(remote.map((i) => i.id));
+    return [...remote, ...localPublished.filter((i) => !seen.has(i.id))];
+  } catch {
+    return localPublished;
   }
 }
 
@@ -185,15 +253,37 @@ export async function generateLiveAdminBriefing(input: {
   scheduledFor?: string;
   overrideAdminEmail?: string;
 }): Promise<{ item: NewsletterItem; emailSent: boolean; emailedTo: string }> {
-  return await generateDailyBriefingAdmin({
-    data: {
+  try {
+    return await generateDailyBriefingAdmin({
+      data: {
+        category: input.category,
+        topic: input.topic,
+        useAi: input.useAi ?? true,
+        scheduledFor: input.scheduledFor,
+        overrideAdminEmail: input.overrideAdminEmail,
+      },
+    });
+  } catch {
+    const snapshot = await getLiveFinancialFeed({});
+    const draftBase = buildStructuredNewsletterFromFeed(snapshot, {
       category: input.category,
       topic: input.topic,
-      useAi: input.useAi ?? true,
+    });
+    const item: NewsletterItem = {
+      ...draftBase,
+      id: crypto.randomUUID(),
+      status: "pending_approval",
       scheduledFor: input.scheduledFor,
-      overrideAdminEmail: input.overrideAdminEmail,
-    },
-  });
+      createdAt: new Date().toISOString(),
+    };
+    const mail = logLocalAdminPreviewEmail(item, input.overrideAdminEmail);
+    item.emailedTo = mail.emailedTo;
+    item.emailedAdminAt = new Date().toISOString();
+    item.emailSent = mail.emailSent;
+    const next = [item, ...readLocalItems()];
+    writeLocalItems(next);
+    return { item, emailSent: mail.emailSent, emailedTo: mail.emailedTo };
+  }
 }
 
 export async function sendAdminNewsletterPreview(input: {
@@ -212,7 +302,50 @@ export async function sendAdminNewsletterPreview(input: {
     images: string[];
   };
 }): Promise<{ ok: boolean; emailSent: boolean; emailedTo: string }> {
-  return await sendNewsletterPreviewToAdmin({ data: input });
+  try {
+    return await sendNewsletterPreviewToAdmin({ data: input });
+  } catch {
+    const localMatch = input.id ? readLocalItems().find((n) => n.id === input.id) : null;
+    const fallbackItem: NewsletterItem | null =
+      localMatch ??
+      (input.draft
+        ? {
+            ...buildBrandedNewsletterDraft({
+              category: input.draft.category,
+              headline: input.draft.headline,
+              subtitle: input.draft.subtitle,
+              summary: input.draft.summary,
+              body: input.draft.body,
+              highlightLabel: input.draft.highlightLabel,
+              highlightValue: input.draft.highlightValue,
+              images: input.draft.images,
+            }),
+            serviceType: input.draft.serviceType ?? input.draft.investingGuide?.serviceKey,
+            investingGuide: input.draft.investingGuide,
+            id: input.id || `preview-${crypto.randomUUID()}`,
+            status: "pending_approval",
+            createdAt: new Date().toISOString(),
+          }
+        : null);
+    if (!fallbackItem) {
+      throw new Error("Select or compose a newsletter first before sending a preview.");
+    }
+    const mail = logLocalAdminPreviewEmail(fallbackItem, input.overrideAdminEmail);
+    if (input.id) {
+      const next = readLocalItems().map((n) =>
+        n.id === input.id
+          ? {
+              ...n,
+              emailedTo: mail.emailedTo,
+              emailedAdminAt: new Date().toISOString(),
+              emailSent: mail.emailSent,
+            }
+          : n,
+      );
+      writeLocalItems(next);
+    }
+    return { ok: true, emailSent: mail.emailSent, emailedTo: mail.emailedTo };
+  }
 }
 
 export async function composeAdminNewsletter(input: {
@@ -247,27 +380,47 @@ export async function composeAdminNewsletter(input: {
     ) {
       throw err;
     }
-    const draft = buildBrandedNewsletterDraft({
-      category: input.category,
-      headline: input.headline,
-      subtitle: input.subtitle,
-      summary: input.summary,
-      body: input.body,
-      sections: input.sections,
-      highlightLabel: input.highlightLabel,
-      highlightValue: input.highlightValue,
-      hugeAmount: input.hugeAmount,
-      images:
-        input.images && input.images.length > 0
-          ? input.images
-          : pickMixedRandomImages(input.category, 3),
-    });
+    const draft = input.investingGuide
+      ? buildServiceGuideNewsletterDraft({
+          serviceKey: input.serviceType ?? input.investingGuide.serviceKey,
+          picks: input.investingGuide.picks,
+          headline: input.headline,
+          subtitle: input.subtitle,
+          summary: input.summary,
+          body: input.body,
+          images:
+            input.images && input.images.length > 0
+              ? input.images
+              : pickMixedRandomImages(input.category, 3),
+        })
+      : buildBrandedNewsletterDraft({
+          category: input.category,
+          headline: input.headline,
+          subtitle: input.subtitle,
+          summary: input.summary,
+          body: input.body,
+          sections: input.sections,
+          highlightLabel: input.highlightLabel,
+          highlightValue: input.highlightValue,
+          hugeAmount: input.hugeAmount,
+          images:
+            input.images && input.images.length > 0
+              ? input.images
+              : pickMixedRandomImages(input.category, 3),
+        });
     const item: NewsletterItem = {
       ...draft,
       ...(input.serviceType || input.investingGuide
         ? { serviceType: input.serviceType ?? input.investingGuide?.serviceKey }
         : {}),
-      ...(input.investingGuide ? { investingGuide: input.investingGuide } : {}),
+      ...(input.investingGuide
+        ? {
+            investingGuide: {
+              ...draft.investingGuide,
+              ...input.investingGuide,
+            },
+          }
+        : {}),
       id: crypto.randomUUID(),
       status: "pending_approval",
       scheduledFor: input.scheduledFor,
@@ -302,7 +455,7 @@ export function extractCatalogPicksForService(
     const active = list.filter((x) => x.active);
     if (pickIds.size > 0) {
       const chosen = active.filter((x) => pickIds.has(x.id));
-      if (chosen.length > 0) return chosen.slice(0, 4);
+      if (chosen.length > 0) return chosen.slice(0, 6);
     }
     const sorted = score ? [...active].sort((a, b) => score(b) - score(a)) : active;
     return sorted.slice(0, 2);
@@ -385,6 +538,7 @@ export async function composeServiceGuideNewsletter(input: {
   headline?: string;
   subtitle?: string;
   images?: string[];
+  useAi?: boolean;
   scheduledFor?: string;
   overrideAdminEmail?: string;
 }): Promise<{ item: NewsletterItem; emailSent: boolean; emailedTo: string }> {
@@ -413,15 +567,18 @@ export async function composeServiceGuideNewsletter(input: {
     highlightValue: draft.highlightValue,
     images: draft.images,
     topic: input.topic,
+    useAi: input.useAi,
     scheduledFor: input.scheduledFor,
     overrideAdminEmail: input.overrideAdminEmail,
   });
 }
 
-/** Generates 6 completely separate investing-guide emails (1 per service — never joined together). */
-export async function composeAllServicesSeparateNewsletters(input: {
+/** Generates completely separate investing-guide emails (1 dedicated mail per selected service — never combined). */
+export async function composeSelectedServicesSeparateNewsletters(input: {
+  services: NewsletterServiceKey[];
   selectedIdsByService?: Partial<Record<NewsletterServiceKey, string[]>>;
   topic?: string;
+  useAi?: boolean;
   scheduledFor?: string;
   overrideAdminEmail?: string;
 }): Promise<Array<{ serviceKey: NewsletterServiceKey; item: NewsletterItem; emailSent: boolean; emailedTo: string }>> {
@@ -434,6 +591,7 @@ export async function composeAllServicesSeparateNewsletters(input: {
     signals: st.signals,
   };
 
+  const uniqueServices = Array.from(new Set(input.services));
   const results: Array<{
     serviceKey: NewsletterServiceKey;
     item: NewsletterItem;
@@ -441,7 +599,7 @@ export async function composeAllServicesSeparateNewsletters(input: {
     emailedTo: string;
   }> = [];
 
-  for (const serviceKey of NEWSLETTER_SERVICE_ORDER) {
+  for (const serviceKey of uniqueServices) {
     const picks = extractCatalogPicksForService(
       serviceKey,
       catalog,
@@ -451,6 +609,7 @@ export async function composeAllServicesSeparateNewsletters(input: {
       serviceKey,
       picks,
       topic: input.topic,
+      useAi: input.useAi,
       scheduledFor: input.scheduledFor,
       overrideAdminEmail: input.overrideAdminEmail,
     });
@@ -458,6 +617,24 @@ export async function composeAllServicesSeparateNewsletters(input: {
   }
 
   return results;
+}
+
+/** Generates 6 completely separate investing-guide emails (1 per service — never joined together). */
+export async function composeAllServicesSeparateNewsletters(input: {
+  selectedIdsByService?: Partial<Record<NewsletterServiceKey, string[]>>;
+  topic?: string;
+  useAi?: boolean;
+  scheduledFor?: string;
+  overrideAdminEmail?: string;
+}): Promise<Array<{ serviceKey: NewsletterServiceKey; item: NewsletterItem; emailSent: boolean; emailedTo: string }>> {
+  return await composeSelectedServicesSeparateNewsletters({
+    services: NEWSLETTER_SERVICE_ORDER,
+    selectedIdsByService: input.selectedIdsByService,
+    topic: input.topic,
+    useAi: input.useAi,
+    scheduledFor: input.scheduledFor,
+    overrideAdminEmail: input.overrideAdminEmail,
+  });
 }
 
 export async function saveAdminNewsletterDraft(input: {
@@ -554,9 +731,24 @@ export async function saveAdminNewsletterDailyConfig(input: {
 }
 
 export async function loadSubscribersAdmin() {
-  return await getSubscribersAdmin({});
+  try {
+    return await getSubscribersAdmin({});
+  } catch {
+    const subscribers = readLocalSubscribers();
+    return {
+      subscribers,
+      metricsByNewsletter: {} as Record<string, NewsletterCampaignMetrics>,
+      totalActive: subscribers.filter((s) => s.status === "active").length,
+      totalUnsubscribed: subscribers.filter((s) => s.status === "unsubscribed").length,
+    };
+  }
 }
 
 export async function deleteSubscriberAdmin(id: string) {
-  return await removeSubscriberAdmin({ data: { id } });
+  try {
+    return await removeSubscriberAdmin({ data: { id } });
+  } catch {
+    writeLocalSubscribers(readLocalSubscribers().filter((s) => s.id !== id));
+    return { ok: true };
+  }
 }

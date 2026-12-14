@@ -1,18 +1,19 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import aboutMd from "@/content/about.md?raw";
 import { PublicHeader } from "@/components/public-header";
+import { PublicFooter } from "@/components/public-footer";
 import { Button } from "@/components/ui/button";
 
-const TITLE = "About VIET AI — Global Trading & Financial Media Platform";
+const TITLE = "About VIET AI — Global Trading & AI Investment Platform";
 const DESCRIPTION =
-  "Learn about VIET AI: our trading platform, AI automation, copy trading, crypto vaults, and daily financial newsletter intelligence.";
+  "Learn about VIET AI: our trading workspace, AI trading bots, verified copy trading, crypto vaults, cloud & gold mining, and market research.";
 
 export const Route = createFileRoute("/about")({
   head: () => ({
     meta: [
       { title: TITLE },
       { name: "description", content: DESCRIPTION },
-      { name: "keywords", content: "crypto trading platform, AI trading bots, financial news newsletter, VIET AI" },
+      { name: "keywords", content: "crypto trading platform, AI trading bots, copy trading, crypto vault, VIET AI" },
       { property: "og:title", content: TITLE },
       { property: "og:description", content: DESCRIPTION },
       { property: "og:type", content: "website" },
@@ -53,9 +54,9 @@ const TOC = BLOCKS.filter((b) => b.kind === "h2");
 function AboutPage() {
   const [h1, ...rest] = BLOCKS;
   return (
-    <main className="min-h-screen bg-background text-foreground">
+    <div className="flex min-h-screen flex-col bg-background text-foreground">
       <PublicHeader />
-      <div className="mx-auto grid w-full max-w-7xl gap-10 px-4 py-12 md:grid-cols-[240px_1fr] md:px-8">
+      <main className="mx-auto grid w-full max-w-7xl flex-1 gap-10 px-4 py-12 sm:px-6 md:grid-cols-[240px_1fr] lg:px-8">
         <aside className="hidden md:block">
           <nav className="sticky top-24 rounded-xl border border-border/60 bg-card/50 p-4 text-sm">
             <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -112,17 +113,18 @@ function AboutPage() {
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <Button asChild className="gradient-primary text-primary-foreground">
+                <Button asChild className="gradient-primary text-primary-foreground whitespace-nowrap">
                   <Link to="/auth" search={{ mode: "register" }}>Create Account</Link>
                 </Button>
-                <Button asChild variant="outline">
+                <Button asChild variant="outline" className="whitespace-nowrap">
                   <Link to="/learn">Learning Center</Link>
                 </Button>
               </div>
             </div>
           </div>
         </article>
-      </div>
-    </main>
+      </main>
+      <PublicFooter />
+    </div>
   );
 }

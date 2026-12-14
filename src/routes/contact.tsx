@@ -1,239 +1,304 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { createFileRoute } from "@tanstack/react-router";
-import { CheckCircle2, Mail, MapPin, Send } from "lucide-react";
-import { getLiveFinancialFeed } from "@/lib/financial-feed.functions";
-import type { MarketFeedSnapshot } from "@/lib/financial-feed.types";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { CheckCircle2, Clock, LifeBuoy, Mail, Phone, Send } from "lucide-react";
+import { PublicHeader } from "@/components/public-header";
+import { PublicFooter } from "@/components/public-footer";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { getContactInfo } from "@/lib/admin-control.functions";
 import { notifyAdminServer } from "@/lib/notify.functions";
-import {
-  NewsletterSignupCard,
-  PublicationFooter,
-  PublicationHeader,
-} from "@/components/publication-chrome";
+import { useStore } from "@/lib/store";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/contact")({
   head: () => ({
     meta: [
-      { title: "Contact & Press — VIET AI Financial Media" },
+      { title: "Contact Support — VIET AI" },
       {
         name: "description",
         content:
-          "Contact the VIET AI editorial desk, advertising partnerships, subscriber support, or platform operations team.",
+          "Contact the VIET AI support desk for account assistance, verification questions, deposits, withdrawals, or technical inquiries.",
       },
+      { property: "og:title", content: "Contact Support — VIET AI" },
+      {
+        property: "og:description",
+        content:
+          "Reach VIET AI member operations and technical support directly.",
+      },
+      { property: "og:type", content: "website" },
     ],
+    links: [{ rel: "canonical", href: "https://www.vietai.dev/contact" }],
   }),
   component: ContactPage,
 });
 
 function ContactPage() {
-  const [feed, setFeed] = useState<MarketFeedSnapshot | null>(null);
+  const [mounted, setMounted] = useState(false);
+  const storeEmail = useStore((s) => s.settings.contactEmail);
+  const storePhone = useStore((s) => s.settings.contactPhone);
+  const setContactInfo = useStore((s) => s.setContactInfo);
+  const sendSupportMessage = useStore((s) => s.sendSupportMessage);
+  const user = useStore((s) => s.currentUser());
+
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [subject, setSubject] = useState("Editorial & Subscriber Inquiry");
+  const [subject, setSubject] = useState("Platform Account Support");
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    void getLiveFinancialFeed({})
-      .then(setFeed)
+    setMounted(true);
+    if (user) {
+      setName((prev) => prev || user.fullName);
+      setEmail((prev) => prev || user.email);
+    }
+    getContactInfo({})
+      .then((cfg) => {
+        if (cfg && (cfg.email || cfg.phone)) {
+          setContactInfo({ email: cfg.email ?? "", phone: cfg.phone ?? "" });
+        }
+      })
       .catch(() => undefined);
-  }, []);
+  }, [setContactInfo, user]);
+
+  const displayEmail = (mounted ? storeEmail?.trim() : "") || "support@vietai.dev";
+  const displayPhone = mounted ? storePhone?.trim() || "" : "";
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    setErrorMsg(null);
-    if (!name.trim() || !email.trim() || !message.trim()) {
-      setErrorMsg("Please complete your name, email address, and message.");
+    const cleanName = name.trim();
+    const cleanEmail = email.trim();
+    const cleanMsg = message.trim();
+    if (!cleanName || !cleanEmail || !cleanMsg) {
+      toast.error("Please fill in your name, email address, and message.");
       return;
     }
+
     setSending(true);
     try {
+      const localRes = sendSupportMessage({
+        name: cleanName,
+        email: cleanEmail,
+        subject,
+        body: cleanMsg,
+        channel: "ticket",
+      });
       await notifyAdminServer({
         data: {
           category: "support",
           title: `Contact Desk Inquiry: ${subject}`,
-          summary: `${name.trim()} (${email.trim()}) submitted a website contact inquiry.`,
+          summary: `${cleanName} (${cleanEmail}) sent a message via the Contact page.`,
           details: [
-            { label: "Name", value: name.trim() },
-            { label: "Email", value: email.trim() },
+            { label: "Name", value: cleanName },
+            { label: "Email", value: cleanEmail },
             { label: "Topic", value: subject },
-            { label: "Message", value: message.trim().slice(0, 600) },
+            { label: "Message", value: cleanMsg.slice(0, 600) },
           ],
         },
-      });
+      }).catch(() => undefined);
+
+      if (!localRes.ok) {
+        toast.error(localRes.error ?? "Please double-check your details.");
+        return;
+      }
+
       setSent(true);
       setMessage("");
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Could not send message right now.",
-      );
+      toast.success("Message sent — our support team will reply soon.");
     } finally {
       setSending(false);
     }
   }
 
   return (
-    <div className="editorial-pub min-h-screen flex flex-col">
-      <PublicationHeader
-        quotes={feed?.quotes ?? []}
-        cryptoGlobal={feed?.cryptoGlobal ?? null}
-      />
+    <div className="flex min-h-screen flex-col bg-background text-foreground">
+      <PublicHeader />
 
-      <main className="mx-auto w-full max-w-5xl flex-1 space-y-8 px-4 py-8 sm:px-6 lg:px-8 lg:py-12">
-        <section className="border-b border-slate-300 pb-5">
-          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#047857]">
-            Editorial, Support &amp; Press Desk
+      <main className="mx-auto w-full max-w-6xl flex-1 space-y-8 px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
+        <section className="max-w-3xl space-y-3">
+          <p className="text-xs font-semibold tracking-wider text-primary">
+            Support &amp; Member Desk
           </p>
-          <h1 className="font-editorial mt-1.5 text-3xl font-bold text-[#0f172a] sm:text-4xl">
+          <h1 className="font-[Space_Grotesk] text-3xl font-bold tracking-tight sm:text-5xl">
             Contact VIET AI
           </h1>
-          <p className="mt-2 max-w-2xl text-sm text-slate-600 sm:text-base">
-            Reach our newsroom, newsletter partnerships team, or member operations specialists directly.
+          <p className="text-base text-muted-foreground sm:text-lg">
+            Have questions about your trading account, identity verification, deposits, withdrawals, AI bots, or vaults? Send our team a message directly.
           </p>
         </section>
 
         <div className="grid gap-8 lg:grid-cols-12">
-          <div className="space-y-5 lg:col-span-5">
-            <div className="rounded-md border border-slate-200 bg-white p-5">
+          <div className="space-y-4 lg:col-span-5">
+            <Card className="glass-card p-5">
               <div className="flex items-start gap-3">
-                <Mail className="mt-0.5 h-5 w-5 text-[#1d4ed8]" />
+                <Mail className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
                 <div>
-                  <h2 className="text-sm font-bold text-[#0f172a]">
-                    Direct Email Desks
-                  </h2>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                    Subscriber support, corrections, and account compliance:{" "}
+                  <h2 className="text-sm font-semibold text-foreground">Direct Support Email</h2>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    Account support, compliance, and security desk:{" "}
                     <a
-                      href="mailto:support@vietai.dev"
-                      className="font-semibold text-[#1d4ed8] underline"
+                      href={`mailto:${displayEmail}`}
+                      className="font-semibold text-primary hover:underline"
                     >
-                      support@vietai.dev
+                      {displayEmail}
                     </a>
                   </p>
                 </div>
               </div>
-            </div>
+            </Card>
 
-            <div className="rounded-md border border-slate-200 bg-white p-5">
+            {displayPhone && (
+              <Card className="glass-card p-5">
+                <div className="flex items-start gap-3">
+                  <Phone className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+                  <div>
+                    <h2 className="text-sm font-semibold text-foreground">Support Phone</h2>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                      <a
+                        href={`tel:${displayPhone.replace(/\s+/g, "")}`}
+                        className="font-semibold text-primary hover:underline"
+                      >
+                        {displayPhone}
+                      </a>
+                    </p>
+                  </div>
+                </div>
+              </Card>
+            )}
+
+            <Card className="glass-card p-5">
               <div className="flex items-start gap-3">
-                <MapPin className="mt-0.5 h-5 w-5 text-[#047857]" />
+                <Clock className="mt-0.5 h-5 w-5 shrink-0 text-success" />
                 <div>
-                  <h2 className="text-sm font-bold text-[#0f172a]">
-                    Coverage Hours
-                  </h2>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                    Global financial news monitoring across US, European, and Asia-Pacific trading sessions, Monday through Sunday.
+                  <h2 className="text-sm font-semibold text-foreground">24/7 Operations Coverage</h2>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    Live support agents monitor member requests across US, European, and Asia-Pacific market sessions every day.
                   </p>
                 </div>
               </div>
-            </div>
+            </Card>
+
+            <Card className="glass-card p-5">
+              <div className="flex items-start gap-3">
+                <LifeBuoy className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+                <div>
+                  <h2 className="text-sm font-semibold text-foreground">Quick Self-Service</h2>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    Browse step-by-step guides in the{" "}
+                    <Link to="/help" className="text-primary hover:underline">
+                      Help Center
+                    </Link>{" "}
+                    or read answers in the{" "}
+                    <Link to="/faq" className="text-primary hover:underline">
+                      FAQ
+                    </Link>
+                    .
+                  </p>
+                </div>
+              </div>
+            </Card>
           </div>
 
-          <section className="rounded-md border border-slate-200 bg-white p-6 lg:col-span-7">
-            <h2 className="font-editorial text-xl font-bold text-[#0f172a]">
-              Send a Direct Inquiry
-            </h2>
+          <Card className="glass-card p-6 sm:p-8 lg:col-span-7">
+            <h2 className="font-[Space_Grotesk] text-xl font-bold">Send a Support Message</h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Replies are delivered in your dashboard Support Center and sent to your email.
+            </p>
+
             {sent ? (
-              <div className="mt-4 flex items-start gap-3 rounded border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
-                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#047857]" />
-                <div>
-                  <p className="font-semibold">Inquiry received by our team</p>
-                  <p className="mt-1 text-xs text-emerald-800">
-                    Our editorial and support staff have been alerted and will respond to {email}.
-                  </p>
+              <div className="mt-6 space-y-4 rounded-xl border border-success/40 bg-success/10 p-5">
+                <div className="flex items-start gap-3">
+                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-success" />
+                  <div>
+                    <p className="font-semibold text-foreground">Support ticket received</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Our support specialists have received your message and will reply to {email}.
+                    </p>
+                  </div>
                 </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setSent(false)}
+                >
+                  Send Another Inquiry
+                </Button>
               </div>
             ) : (
-              <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Full Name *
-                    </label>
-                    <input
+              <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="contact-name">Full Name</Label>
+                    <Input
+                      id="contact-name"
                       type="text"
                       required
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       placeholder="Jordan Taylor"
-                      className="w-full rounded border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#1d4ed8] focus:outline-none"
                     />
                   </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Email Address *
-                    </label>
-                    <input
+                  <div className="space-y-1.5">
+                    <Label htmlFor="contact-email">Email Address</Label>
+                    <Input
+                      id="contact-email"
                       type="email"
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="jordan@company.com"
-                      className="w-full rounded border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#1d4ed8] focus:outline-none"
+                      placeholder="you@example.com"
                     />
                   </div>
                 </div>
 
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Department / Topic
-                  </label>
+                <div className="space-y-1.5">
+                  <Label htmlFor="contact-topic">Topic</Label>
                   <select
+                    id="contact-topic"
                     value={subject}
                     onChange={(e) => setSubject(e.target.value)}
-                    className="w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#1d4ed8] focus:outline-none"
+                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                   >
-                    <option value="Editorial & Subscriber Inquiry">
-                      Editorial &amp; Subscriber Inquiry
-                    </option>
-                    <option value="Press & Partnerships">
-                      Press &amp; Partnerships
-                    </option>
-                    <option value="Platform Account Support">
-                      Platform Account Support
-                    </option>
-                    <option value="Data Correction Request">
-                      Data Correction Request
-                    </option>
+                    <option value="Platform Account Support">Platform Account Support</option>
+                    <option value="Deposits & Withdrawals">Deposits &amp; Withdrawals</option>
+                    <option value="KYC & Identity Verification">KYC &amp; Identity Verification</option>
+                    <option value="AI Bots, Copy Trading & Mining">AI Bots, Copy Trading &amp; Mining</option>
+                    <option value="Partnerships & Institutional Inquiries">Partnerships &amp; Institutional Inquiries</option>
                   </select>
                 </div>
 
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Message *
-                  </label>
-                  <textarea
+                <div className="space-y-1.5">
+                  <Label htmlFor="contact-message">Message</Label>
+                  <Textarea
+                    id="contact-message"
                     rows={5}
                     required
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
-                    placeholder="Share your question or feedback..."
-                    className="w-full rounded border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#1d4ed8] focus:outline-none"
+                    placeholder="Describe how our team can help you..."
                   />
                 </div>
 
-                {errorMsg && (
-                  <p className="text-xs font-medium text-[#b91c1c]">{errorMsg}</p>
-                )}
-
-                <button
+                <Button
                   type="submit"
-                  disabled={sending}
-                  className="inline-flex items-center gap-2 rounded bg-[#0f172a] px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+                  loading={sending}
+                  className="gradient-primary text-primary-foreground whitespace-nowrap"
                 >
-                  <Send className="h-4 w-4" />
+                  <Send className="mr-1.5 h-4 w-4" />
                   {sending ? "Sending..." : "Send Message"}
-                </button>
+                </Button>
               </form>
             )}
-          </section>
+          </Card>
         </div>
-
-        <NewsletterSignupCard compact />
       </main>
 
-      <PublicationFooter />
+      <PublicFooter />
     </div>
   );
 }

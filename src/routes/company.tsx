@@ -1,7 +1,7 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Logo } from "@/components/logo";
+import { PublicHeader } from "@/components/public-header";
+import { PublicFooter } from "@/components/public-footer";
 import { Building2, Globe2, ShieldCheck, TrendingUp } from "lucide-react";
 
 export const Route = createFileRoute("/company")({
@@ -18,15 +18,15 @@ export const Route = createFileRoute("/company")({
 
 function CompanyPage() {
   return (
-    <main className="min-h-screen bg-background">
+    <div className="flex min-h-screen flex-col bg-background text-foreground">
       <PublicHeader />
-      <section className="mx-auto max-w-7xl px-4 py-16 md:px-8">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-16 md:px-8">
         <div className="max-w-3xl">
           <div className="inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs text-primary">COMPANY</div>
           <h1 className="mt-4 font-[Space_Grotesk] text-4xl font-bold md:text-6xl">Building a smarter trading network.</h1>
           <p className="mt-5 text-lg text-muted-foreground">VIET AI combines live market data, automated trading tools, expert copy trading and premium signal intelligence in one secure fintech workspace.</p>
         </div>
-        <div className="mt-10 grid gap-4 md:grid-cols-4">
+        <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
             { icon: Globe2, label: "Global reach", text: "Markets, assets and traders across crypto, forex and indices." },
             { icon: ShieldCheck, label: "Security first", text: "Account controls, verification flows and protected trading access." },
@@ -40,18 +40,8 @@ function CompanyPage() {
             </Card>
           ))}
         </div>
-      </section>
-    </main>
-  );
-}
-
-function PublicHeader() {
-  return (
-    <header className="border-b border-border/40 bg-background/70 px-4 py-4 backdrop-blur md:px-8">
-      <div className="mx-auto flex max-w-7xl items-center justify-between">
-        <Logo />
-        <Button asChild className="gradient-primary text-primary-foreground"><Link to="/auth">Sign in</Link></Button>
-      </div>
-    </header>
+      </main>
+      <PublicFooter />
+    </div>
   );
 }
