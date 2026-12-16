@@ -257,3 +257,72 @@ export const emailDeliveryEvents = createServerFn({ method: "POST" })
       return { events: result.data, error: "" };
     } catch { return { events: [], error: "Email delivery activity is temporarily unavailable." }; }
   });
+
+/** Admin: generate a clean VIET AI account or support email draft (Gemini AI when configured, crisp fallback otherwise). */
+export const generateAdminMailDraft = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({
+      topic: z.string().trim().max(300).default(""),
+      tone: z.enum(["professional", "urgent", "welcome", "update"]).default("professional"),
+      recipientName: z.string().trim().max(120).optional(),
+    }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireAdmin(context);
+    const topicText = data.topic.trim() || "Account security & portfolio update";
+    const greetingName = data.recipientName?.trim() || "Valued Investor";
+    const fallbackByTone: Record<typeof data.tone, { subject: string; body: string }> = {
+      professional: {
+        subject: `VIET AI Account Notice: ${topicText}`.slice(0, 110),
+        body: `Hello ${greetingName},\n\nWe are reaching out regarding ${topicText} on your VIET AI account.\n\nPlease sign in to your dashboard to review your latest balances, active services, and account notices. If you have any questions or require assistance, reply through our Support Center and our desk will assist you promptly.\n\nBest regards,\nVIET AI Client Desk`,
+      },
+      urgent: {
+        subject: `Action Required: ${topicText}`.slice(0, 110),
+        body: `Hello ${greetingName},\n\nImportant update concerning ${topicText}.\n\nTo avoid any interruption to your trading activity or scheduled withdrawals, please log in to your VIET AI dashboard today and review the requested action under your Account Settings or Support Center.\n\nSincerely,\nVIET AI Compliance & Support`,
+      },
+      welcome: {
+        subject: `Welcome to VIET AI — ${topicText}`.slice(0, 110),
+        body: `Welcome ${greetingName},\n\nYour VIET AI trading and wealth account is active. You can fund your wallet, explore Mirror Market, launch AI Trading Bots, or mirror verified desks on Copy Trading directly from your dashboard.\n\nNeed a walkthrough? Visit our Support Center anytime.\n\nWarm regards,\nVIET AI Onboarding Team`,
+      },
+      update: {
+        subject: `VIET AI Platform Update: ${topicText}`.slice(0, 110),
+        body: `Hello ${greetingName},\n\nHere is a brief update on ${topicText} across VIET AI.\n\nOur execution desks, Mirror Market spot & perpetual pairs, and portfolio tracking tools remain live 24/7. Sign in to review your current performance and open positions.\n\nBest,\nVIET AI Team`,
+      },
+    };
+
+    const geminiKey = process.env["GEMINI_API_KEY"];
+    if (!geminiKey) {
+      return { ...fallbackByTone[data.tone], source: "template" as const };
+    }
+
+    try {
+      const { GoogleGenAI } = await import("@google/genai");
+      const ai = new GoogleGenAI({ apiKey: geminiKey });
+      const prompt = `Draft a concise, trustworthy customer email for VIET AI (an algorithmic wealth & trading platform at https://vietai.dev).
+Topic: ${topicText}
+Tone: ${data.tone}
+Recipient first name: ${greetingName}
+Return valid JSON ONLY with keys "subject" (max 90 chars) and "body" (3-4 short plain-text paragraphs, no markdown, no HTML, sign off as VIET AI Support Desk).`;
+      const response = await ai.models.generateContent({
+        model: "gemini-2.5-flash",
+        contents: prompt,
+      });
+      const text = response.text ?? "";
+      const jsonMatch = text.match(/\{[\s\S]*\}/);
+      if (jsonMatch) {
+        const parsed = JSON.parse(jsonMatch[0]) as { subject?: string; body?: string };
+        if (parsed.subject && parsed.body) {
+          return {
+            subject: String(parsed.subject).trim().slice(0, 115),
+            body: String(parsed.body).trim().slice(0, 3800),
+            source: "ai" as const,
+          };
+        }
+      }
+    } catch (err) {
+      console.warn("[generateAdminMailDraft] falling back to template", err);
+    }
+
+    return { ...fallbackByTone[data.tone], source: "template" as const };
+  });

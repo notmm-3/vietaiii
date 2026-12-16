@@ -12,8 +12,8 @@ import { useStore } from "@/lib/store";
 import { EMAIL_TEMPLATES, renderCustomEmail } from "@/lib/email-templates";
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
-import { adminNotifyUsers, emailLogList, emailDeliveryEvents, emailLogDelete } from "@/lib/chat.functions";
-import { Send, Trash2, X, Eye } from "lucide-react";
+import { adminNotifyUsers, emailLogList, emailDeliveryEvents, emailLogDelete, generateAdminMailDraft } from "@/lib/chat.functions";
+import { Send, Trash2, X, Eye, Sparkles, Loader2 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
 /** Admin: compose and send one member-specific account email, with live preview and delivery history. */
@@ -47,6 +47,10 @@ export function SendEmailTab() {
   const [showSubject, setShowSubject] = useState(true);
   const [body, setBody] = useState("");
   const [templateId, setTemplateId] = useState("none");
+  const [mailTopic, setMailTopic] = useState("");
+  const [mailTone, setMailTone] = useState<"professional" | "urgent" | "welcome" | "update">("professional");
+  const [generatingMail, setGeneratingMail] = useState(false);
+  const runGenerateDraft = useServerFn(generateAdminMailDraft);
 
   const members = users.filter((u) => u.role !== "admin");
   const filtered = members.filter((u) => `${u.fullName} ${u.email}`.toLowerCase().includes(search.toLowerCase()));
@@ -66,6 +70,45 @@ export function SendEmailTab() {
     if (!t) return;
     setSubject(t.subject ?? t.name);
     setBody(t.render(t.sample).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
+  };
+
+  const handleGenerateMail = async () => {
+    setGeneratingMail(true);
+    const recipient = users.find((u) => u.email.toLowerCase() === recipients[0]);
+    const topicText = mailTopic.trim() || "Account portfolio & security update";
+    const greetingName = recipient?.fullName || "Valued Investor";
+    try {
+      const draft = await runGenerateDraft({
+        data: {
+          topic: topicText,
+          tone: mailTone,
+          recipientName: recipient?.fullName,
+        },
+      });
+      setSubject(draft.subject);
+      setBody(draft.body);
+      setTemplateId("none");
+      toast.success(draft.source === "ai" ? "Mail draft generated" : "Mail draft prepared");
+    } catch {
+      const localSubjects: Record<typeof mailTone, string> = {
+        professional: `VIET AI Account Notice: ${topicText}`.slice(0, 110),
+        urgent: `Action Required: ${topicText}`.slice(0, 110),
+        welcome: `Welcome to VIET AI — ${topicText}`.slice(0, 110),
+        update: `VIET AI Platform Update: ${topicText}`.slice(0, 110),
+      };
+      const localBodies: Record<typeof mailTone, string> = {
+        professional: `Hello ${greetingName},\n\nWe are writing regarding ${topicText} on your VIET AI account.\n\nPlease sign in to your dashboard to review your latest balances, active services, and notices. If you need assistance, reach out via Support Center.\n\nBest regards,\nVIET AI Client Desk`,
+        urgent: `Hello ${greetingName},\n\nImportant update concerning ${topicText}.\n\nPlease sign in to your VIET AI dashboard today to review your account status and complete any requested verification step.\n\nSincerely,\nVIET AI Support`,
+        welcome: `Welcome ${greetingName},\n\nYour VIET AI trading and wealth account is ready. Fund your wallet, explore Mirror Market, or activate AI Trading Bots directly from your dashboard.\n\nWarm regards,\nVIET AI Team`,
+        update: `Hello ${greetingName},\n\nHere is a quick update on ${topicText} across VIET AI.\n\nSign in to inspect your active positions and portfolio performance.\n\nBest,\nVIET AI Team`,
+      };
+      setSubject(localSubjects[mailTone]);
+      setBody(localBodies[mailTone]);
+      setTemplateId("none");
+      toast.success("Mail draft generated");
+    } finally {
+      setGeneratingMail(false);
+    }
   };
 
   const previewName = users.find((u) => u.email.toLowerCase() === recipients[0])?.fullName;
@@ -136,6 +179,40 @@ export function SendEmailTab() {
                 ))}
               </div>
             )}
+          </div>
+          <div className="space-y-2 rounded-lg border border-primary/25 bg-primary/5 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-primary">
+                <Sparkles className="h-3.5 w-3.5" /> Quick Mail Generator
+              </span>
+              <span className="text-[11px] text-muted-foreground">Auto-fills subject &amp; message</span>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-[1fr_140px_auto]">
+              <Input
+                placeholder="Topic or prompt (e.g. KYC approval, Withdrawal processed)..."
+                value={mailTopic}
+                onChange={(e) => setMailTopic(e.target.value)}
+              />
+              <Select value={mailTone} onValueChange={(v) => setMailTone(v as typeof mailTone)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="professional">Professional</SelectItem>
+                  <SelectItem value="urgent">Urgent</SelectItem>
+                  <SelectItem value="welcome">Welcome</SelectItem>
+                  <SelectItem value="update">Platform Update</SelectItem>
+                </SelectContent>
+              </Select>
+              <Button
+                type="button"
+                variant="outline"
+                className="whitespace-nowrap border-primary/40 text-primary hover:bg-primary/10"
+                disabled={generatingMail || sending}
+                onClick={() => void handleGenerateMail()}
+              >
+                {generatingMail ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}
+                Generate Mail
+              </Button>
+            </div>
           </div>
           <div>
             <Label>Start from a template</Label>

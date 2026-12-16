@@ -88,6 +88,10 @@ function Page() {
         subheading="Swipe through your funded investment plans to inspect accrued yield or withdraw."
         items={carouselItems}
         onStop={(id) => {
+          if (!access.allowed) {
+            setRestrictedOpen(true);
+            return;
+          }
           const res = stopInvestment(id);
           if (res.forfeited && res.forfeitedProfit > 0) {
             toast.warning(`Withdrawn early — ${fmtUsd(res.forfeitedProfit)} profit forfeited, ${fmtUsd(res.returned)} principal returned.`);

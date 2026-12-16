@@ -11,6 +11,7 @@ export type ServiceConnection =
 export type ServiceAccessKey =
   | "aiBots"
   | "copyTrading"
+  | "anotherMarket"
   | "mining"
   | "goldMining"
   | "investmentPlans"
@@ -35,7 +36,10 @@ export type CloudMirror = {
   /** Admin: persist targeted or broadcast in-app notifications for members. */
   sendNotifications?: (userIds: string[] | null, title: string, body: string) => void;
   adjustBalance?: (userId: string, delta: number, note: string) => void;
-  setUserFlags?: (userId: string, flags: { suspended?: boolean; verified?: boolean }) => void;
+  setUserFlags?: (userId: string, flags: { suspended?: boolean; verified?: boolean; restricted?: boolean; restrictedReason?: string }) => void;
+  /** Admin: persist Another Market catalog and user trade activity. */
+  saveAnotherMarketCatalog?: (catalog: unknown[]) => void;
+  saveAnotherMarketActivity?: (activity: { positions: unknown[]; swaps: unknown[]; theses: unknown[] }) => void;
   /** Admin: persist an absolute wallet snapshot + freshly created rows for any user. */
   adminWrite?: (
     userId: string,

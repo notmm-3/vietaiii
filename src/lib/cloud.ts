@@ -20,6 +20,8 @@ import {
   cloudManageServiceConnection,
   cloudSendMemberNotification,
   cloudSettleTransaction,
+  cloudSaveAnotherMarketCatalog,
+  cloudSaveAnotherMarketActivity,
 } from "./cloud.functions";
 import { markSessionAlive, setLocalSession, getLocalSession, clearLocalSession, setSilentImpersonation } from "./session-guard";
 import { initializeBrowserSession } from "./auth-session";
@@ -552,6 +554,18 @@ export function startCloudSync() {
   };
   cloudMirror.sendNotifications = (userIds, title, body) => {
     void cloudSendMemberNotification({ data: { userIds, title, body } }).catch(console.error);
+  };
+  cloudMirror.saveAnotherMarketCatalog = (catalog) => {
+    void cloudSaveAnotherMarketCatalog({ data: { catalog: catalog as Record<string, unknown>[] } }).catch(console.error);
+  };
+  cloudMirror.saveAnotherMarketActivity = (activity) => {
+    void cloudSaveAnotherMarketActivity({
+      data: {
+        positions: activity.positions as Record<string, unknown>[],
+        swaps: activity.swaps as Record<string, unknown>[],
+        theses: activity.theses as Record<string, unknown>[],
+      },
+    }).catch(console.error);
   };
 
   void initializeBrowserSession().then(() => refreshCloud());

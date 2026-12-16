@@ -177,11 +177,33 @@ export const cloudBootstrap = createServerFn({ method: "POST" })
       userAccess?: Record<string, { disabled?: string[]; reason?: string }>;
       pausedServices?: Record<string, boolean>;
       minDays?: Partial<Record<import("./cloud-bridge").ServiceAccessKey, number>>;
+      restrictedUsers?: Record<string, { restricted?: boolean; reason?: string }>;
     };
     const userAccessMap = svcCtrl.userAccess ?? {};
     const pausedMap = svcCtrl.pausedServices ?? {};
     const serviceMinDays = svcCtrl.minDays ?? {};
+    const restrictedUsersMap = svcCtrl.restrictedUsers ?? {};
     const pauseKey = (uidVal: string, kind: string, refId: string, startedAt: string) => `${uidVal}|${kind}|${refId}|${startedAt}`;
+
+    const { data: amCatalogRow } = await supabaseAdmin.from("site_settings").select("value").eq("key", "another_market_catalog").maybeSingle();
+    const { data: amActivityRow } = await supabaseAdmin.from("site_settings").select("value").eq("key", "another_market_activity").maybeSingle();
+    const anotherMarketCatalog = (Array.isArray(amCatalogRow?.value) ? amCatalogRow.value : null) as
+      | import("./store").MarketServiceItem[]
+      | null;
+    const rawAmActivity = (amActivityRow?.value && typeof amActivityRow.value === "object" ? amActivityRow.value : null) as {
+      positions?: import("./store").AnotherMarketPosition[];
+      swaps?: import("./store").AnotherMarketSwap[];
+      theses?: import("./store").AnotherMarketThesis[];
+    } | null;
+    const anotherMarketActivity = rawAmActivity
+      ? {
+          positions: isAdmin
+            ? (rawAmActivity.positions ?? [])
+            : (rawAmActivity.positions ?? []).filter((pos) => pos.userId === userId),
+          swaps: rawAmActivity.swaps ?? [],
+          theses: rawAmActivity.theses ?? [],
+        }
+      : null;
 
     const { data: memberNotifRow } = await supabaseAdmin.from("site_settings").select("value").eq("key", "member_notifications").maybeSingle();
     const allMemberNotifs = (Array.isArray(memberNotifRow?.value) ? memberNotifRow.value : []) as {
@@ -247,6 +269,8 @@ export const cloudBootstrap = createServerFn({ method: "POST" })
       adminNotifications,
       memberNotifications,
       serviceMinDays,
+      anotherMarketCatalog,
+      anotherMarketActivity,
       walletVersion: wallets?.find(w => w.user_id === userId)?.updated_at ?? null,
       isAdmin,
       features,
@@ -267,6 +291,8 @@ export const cloudBootstrap = createServerFn({ method: "POST" })
         withdrawalReason: restrictions?.find(r => r.user_id === p.id)?.withdrawal_reason ?? "",
         cashoutReason: restrictions?.find(r => r.user_id === p.id)?.cashout_reason ?? "",
         suspended: !!p.is_suspended,
+        restricted: !!restrictedUsersMap[p.id]?.restricted,
+        ...(restrictedUsersMap[p.id]?.reason ? { restrictedReason: restrictedUsersMap[p.id]!.reason } : {}),
         verified: !!p.is_verified,
         twoFA: !!p.two_fa_enabled,
         referralCode: p.referral_code,
@@ -466,15 +492,42 @@ export const cloudSetUserFlags = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) =>
     z
-      .object({ userId: z.string().uuid(), suspended: z.boolean().optional(), verified: z.boolean().optional() })
+      .object({
+        userId: z.string().uuid(),
+        suspended: z.boolean().optional(),
+        verified: z.boolean().optional(),
+        restricted: z.boolean().optional(),
+        restrictedReason: z.string().max(400).optional(),
+      })
       .parse(input),
   )
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase as never, context.userId);
-    if (data.suspended && data.userId === context.userId) {
-      throw new Error("You cannot block your own account");
+    if ((data.suspended || data.restricted) && data.userId === context.userId) {
+      throw new Error("You cannot block or disable your own account");
     }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    if (data.restricted !== undefined || data.restrictedReason !== undefined) {
+      const { data: row } = await supabaseAdmin.from("site_settings").select("value").eq("key", "service_controls").maybeSingle();
+      const current = (row?.value ?? {}) as Record<string, unknown>;
+      const prevRestricted = (current.restrictedUsers ?? {}) as Record<string, { restricted?: boolean; reason?: string }>;
+      const prevEntry = prevRestricted[data.userId] ?? {};
+      const nextRestricted = data.restricted !== undefined ? data.restricted : !!prevEntry.restricted;
+      const nextReason = data.restrictedReason !== undefined ? data.restrictedReason.trim() : (prevEntry.reason ?? "");
+      const nextMap = { ...prevRestricted };
+      if (nextRestricted) {
+        nextMap[data.userId] = { restricted: true, reason: nextReason };
+      } else {
+        delete nextMap[data.userId];
+      }
+      const { error: restErr } = await supabaseAdmin
+        .from("site_settings")
+        .upsert(
+          { key: "service_controls", value: { ...current, restrictedUsers: nextMap }, updated_at: new Date().toISOString() },
+          { onConflict: "key" },
+        );
+      if (restErr) throw new Error(restErr.message);
+    }
     const patch = {
       ...(data.suspended !== undefined ? { is_suspended: data.suspended } : {}),
       ...(data.verified !== undefined ? { is_verified: data.verified } : {}),
@@ -744,7 +797,7 @@ export const cloudSaveWalletConnection = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-const serviceAccessKeySchema = z.enum(["aiBots", "copyTrading", "mining", "goldMining", "investmentPlans", "signals"]);
+const serviceAccessKeySchema = z.enum(["aiBots", "copyTrading", "anotherMarket", "mining", "goldMining", "investmentPlans", "signals"]);
 
 /** Admin: enable/disable investment services for a user and optionally save a custom restriction reason. */
 export const cloudSetUserServiceAccess = createServerFn({ method: "POST" })
@@ -890,6 +943,55 @@ export const cloudSaveServiceMinDays = createServerFn({ method: "POST" })
       .from("site_settings")
       .upsert(
         { key: "service_controls", value: { ...current, minDays: data.minDays }, updated_at: new Date().toISOString() },
+        { onConflict: "key" },
+      );
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+/** Admin: persist the curated Another Market catalog across all members. */
+export const cloudSaveAnotherMarketCatalog = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ catalog: z.array(z.record(z.string(), z.unknown())).max(200) }).parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase as never, context.userId);
+    if (!process.env["SUPABASE_URL"] || !process.env["SUPABASE_SERVICE_ROLE_KEY"]) return { ok: true };
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await supabaseAdmin
+      .from("site_settings")
+      .upsert(
+        {
+          key: "another_market_catalog",
+          value: data.catalog as unknown as NonNullable<import("@/integrations/supabase/types").Json>,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "key" },
+      );
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+/** Persist Another Market trades, swap feed, and theses across sessions. */
+export const cloudSaveAnotherMarketActivity = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z.object({
+      positions: z.array(z.record(z.string(), z.unknown())).max(1000),
+      swaps: z.array(z.record(z.string(), z.unknown())).max(400),
+      theses: z.array(z.record(z.string(), z.unknown())).max(300),
+    }).parse(input),
+  )
+  .handler(async ({ data }) => {
+    if (!process.env["SUPABASE_URL"] || !process.env["SUPABASE_SERVICE_ROLE_KEY"]) return { ok: true };
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await supabaseAdmin
+      .from("site_settings")
+      .upsert(
+        {
+          key: "another_market_activity",
+          value: data as unknown as NonNullable<import("@/integrations/supabase/types").Json>,
+          updated_at: new Date().toISOString(),
+        },
         { onConflict: "key" },
       );
     if (error) throw new Error(error.message);

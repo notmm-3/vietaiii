@@ -1,7 +1,7 @@
 import { useRouterState, useNavigate } from "@tanstack/react-router";
 import {
   LayoutDashboard, FileText, PieChart, BarChart3, Activity,
-  Radio, Copy, Bot, Zap, ArrowDownToLine, ArrowUpFromLine,
+  Radio, Copy, CandlestickChart, Bot, Zap, ArrowDownToLine, ArrowUpFromLine,
   ArrowLeftRight, User, Users, LifeBuoy, LogOut, Shield,
   Cpu, Gem, Wallet as WalletIcon, TrendingUp, Fingerprint, TicketPercent, CircleDollarSign, Menu, X, Bitcoin, Trophy, ChevronRight, ChevronDown,
 } from "lucide-react";
@@ -37,6 +37,7 @@ type RoutePath =
   | "/transfer"
   | "/earnings"
   | "/copy-trading"
+  | "/mirror-market"
   | "/ai-bots"
   | "/mining"
   | "/gold-mining"
@@ -71,6 +72,7 @@ export const groups: { label: string; items: Item[] }[] = [
   { label: "Trading & Markets", items: [
     { title: "Live Markets", url: "/live-markets", icon: Radio, badge: "Live" },
     { title: "Copy Trading", url: "/copy-trading", icon: Copy, badge: "Pro" },
+    { title: "Mirror Market", url: "/mirror-market", icon: CandlestickChart, badge: "Hot" },
     { title: "AI Trading Bots", url: "/ai-bots", icon: Bot, badge: "AI" },
     { title: "Mining", url: "/mining", icon: Cpu, badge: "New" },
     { title: "Gold Mining", url: "/gold-mining", icon: Gem, badge: "Gold" },

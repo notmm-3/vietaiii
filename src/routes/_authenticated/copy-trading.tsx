@@ -180,6 +180,10 @@ function CopyTrading() {
   });
 
   const handleStopPosition = (posId: string) => {
+    if (!access.allowed) {
+      setRestrictedOpen(true);
+      return;
+    }
     const res = stopCopy(posId);
     if (res.forfeited && res.forfeitedProfit > 0) {
       toast.warning(

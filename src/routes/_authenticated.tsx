@@ -10,6 +10,7 @@ import { authenticatedIdentity, matchesSession } from "@/lib/auth-session";
 import { refreshCloud, lastAccountReadAt, cloudSignOut } from "@/lib/cloud";
 import { setSilentImpersonation } from "@/lib/session-guard";
 import { useMenuBadges } from "@/lib/menu-badges";
+import { AccountRestrictedNotice } from "@/components/account-restricted-banner";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -109,6 +110,7 @@ function Layout() {
   if (pathname.startsWith("/admin") && user.role === "admin") {
     return (
       <AdminShell>
+        <AccountRestrictedNotice />
         <ActivityLogger />
         <Outlet />
       </AdminShell>
@@ -121,6 +123,7 @@ function Layout() {
         <AppSidebar />
         <SidebarInset className="flex flex-1 flex-col">
           <TopBar />
+          <AccountRestrictedNotice />
           <ActivityLogger />
           <main className={`app-page-content${hideHeaders ? " hide-page-headers" : ""} w-full min-w-0 flex-1 px-3 py-4 md:p-6`}>
             <Outlet />

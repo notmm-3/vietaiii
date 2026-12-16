@@ -490,6 +490,50 @@ export function NewslettersTab() {
     }
   };
 
+  const handleGenerateNewsletterDraft = async () => {
+    setCollectingLive(true);
+    try {
+      const res = await generateLiveAdminBriefing({
+        category,
+        topic: topic.trim() || undefined,
+        useAi: true,
+        scheduledFor: scheduledFor ? new Date(scheduledFor).toISOString() : undefined,
+        overrideAdminEmail: adminEmail || undefined,
+      });
+      setComposerGuide(res.item.investingGuide);
+      setHeadline(res.item.headline);
+      setSubtitle(res.item.subtitle);
+      setSummary(res.item.summary);
+      setBody(res.item.body);
+      setHighlightLabel(res.item.highlightLabel);
+      setHighlightValue(res.item.highlightValue);
+      if (res.item.images?.length) setSelectedImages(res.item.images.slice(0, 3));
+      setItems((prev) => [res.item, ...prev]);
+      toast.success("Newsletter generated and loaded into Composer");
+    } catch {
+      const mixed = pickMixedRandomImages(category, 3);
+      const built = buildBrandedNewsletterDraft({
+        category,
+        headline: topic.trim()
+          ? `${NEWSLETTER_CATEGORY_META[category].shortLabel}: ${topic.trim()}`
+          : undefined,
+        hugeAmount,
+        images: mixed,
+      });
+      setComposerGuide(undefined);
+      setHeadline(built.headline);
+      setSubtitle(built.subtitle);
+      setSummary(built.summary);
+      setBody(built.body);
+      setHighlightLabel(built.highlightLabel);
+      setHighlightValue(built.highlightValue);
+      setSelectedImages(mixed);
+      toast.success("Newsletter draft generated in Composer");
+    } finally {
+      setCollectingLive(false);
+    }
+  };
+
   const handleSendPreviewEmail = async (item: NewsletterItem) => {
     const key = item.id;
     setSendingPreviewId(key);
@@ -919,10 +963,10 @@ export function NewslettersTab() {
                 disabled={generatingGuide || generatingAllGuides}
                 onClick={() => void handleGenerateSingleServiceMail(guideService)}
               >
-                <Send className="mr-1.5 h-4 w-4" />
+                <Sparkles className="mr-1.5 h-4 w-4" />
                 {generatingGuide
-                  ? "Creating Separate Mail..."
-                  : `Create Separate ${svcMeta.shortLabel} Mail`}
+                  ? "Generating Mail..."
+                  : `Generate Mail (${svcMeta.shortLabel})`}
               </Button>
               <Button
                 type="button"
@@ -974,6 +1018,16 @@ export function NewslettersTab() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              className="gradient-primary text-primary-foreground whitespace-nowrap"
+              disabled={collectingLive || composing}
+              onClick={() => void handleGenerateNewsletterDraft()}
+            >
+              <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+              {collectingLive ? "Generating Newsletter..." : "Generate Newsletter"}
+            </Button>
             <Button
               type="button"
               variant="outline"

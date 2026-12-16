@@ -98,6 +98,10 @@ function GoldMiningPage() {
         subheading="Swipe across active bullion positions to inspect output or collect."
         items={carouselItems}
         onStop={(id) => {
+          if (!access.allowed) {
+            setRestrictedOpen(true);
+            return;
+          }
           const res = stopMining(id);
           if (res.forfeited && res.forfeitedProfit > 0) {
             toast.warning(`Gold stake closed early — ${fmtUsd(res.forfeitedProfit)} yield forfeited, ${fmtUsd(res.returned)} principal returned.`);

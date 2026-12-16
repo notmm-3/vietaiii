@@ -14,17 +14,24 @@ import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as BlogRouteImport } from './routes/blog'
+import { Route as BusinessEconomyRouteImport } from './routes/business-economy'
 import { Route as CareersRouteImport } from './routes/careers'
 import { Route as CompanyRouteImport } from './routes/company'
+import { Route as ContactRouteImport } from './routes/contact'
+import { Route as CryptoNewsRouteImport } from './routes/crypto-news'
 import { Route as FaqRouteImport } from './routes/faq'
 import { Route as HelpRouteImport } from './routes/help'
+import { Route as InvestingRouteImport } from './routes/investing'
+import { Route as NewsletterRouteImport } from './routes/newsletter'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ReviewsRouteImport } from './routes/reviews'
+import { Route as StockMarketRouteImport } from './routes/stock-market'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as AuthenticatedActivityRouteImport } from './routes/_authenticated/activity'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as AuthenticatedAgentRouteImport } from './routes/_authenticated/agent'
 import { Route as AuthenticatedAiBotsRouteImport } from './routes/_authenticated/ai-bots'
+import { Route as AuthenticatedAnotherMarketRouteImport } from './routes/_authenticated/another-market'
 import { Route as AuthenticatedCopyTradingRouteImport } from './routes/_authenticated/copy-trading'
 import { Route as AuthenticatedCryptoWalletRouteImport } from './routes/_authenticated/crypto-wallet'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
@@ -37,6 +44,7 @@ import { Route as AuthenticatedLeaderboardRouteImport } from './routes/_authenti
 import { Route as AuthenticatedLiveMarketsRouteImport } from './routes/_authenticated/live-markets'
 import { Route as AuthenticatedLoansRouteImport } from './routes/_authenticated/loans'
 import { Route as AuthenticatedMiningRouteImport } from './routes/_authenticated/mining'
+import { Route as AuthenticatedMirrorMarketRouteImport } from './routes/_authenticated/mirror-market'
 import { Route as AuthenticatedPerformanceRouteImport } from './routes/_authenticated/performance'
 import { Route as AuthenticatedPortfolioRouteImport } from './routes/_authenticated/portfolio'
 import { Route as AuthenticatedProfileRouteImport } from './routes/_authenticated/profile'
@@ -47,6 +55,8 @@ import { Route as AuthenticatedSupportRouteImport } from './routes/_authenticate
 import { Route as AuthenticatedTransferRouteImport } from './routes/_authenticated/transfer'
 import { Route as AuthenticatedWalletRouteImport } from './routes/_authenticated/wallet'
 import { Route as AuthenticatedWithdrawRouteImport } from './routes/_authenticated/withdraw'
+import { Route as ApiMobileRouteImport } from './routes/api/mobile'
+import { Route as ApiNewsletterTrackRouteImport } from './routes/api/newsletter-track'
 import { Route as JoinTokenRouteImport } from './routes/join.$token'
 import { Route as LearnIndexRouteImport } from './routes/learn.index'
 import { Route as LearnSlugRouteImport } from './routes/learn.$slug'
@@ -80,6 +90,11 @@ const BlogRoute = BlogRouteImport.update({
   path: '/blog',
   getParentRoute: () => rootRouteImport,
 } as any)
+const BusinessEconomyRoute = BusinessEconomyRouteImport.update({
+  id: '/business-economy',
+  path: '/business-economy',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CareersRoute = CareersRouteImport.update({
   id: '/careers',
   path: '/careers',
@@ -88,6 +103,16 @@ const CareersRoute = CareersRouteImport.update({
 const CompanyRoute = CompanyRouteImport.update({
   id: '/company',
   path: '/company',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ContactRoute = ContactRouteImport.update({
+  id: '/contact',
+  path: '/contact',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CryptoNewsRoute = CryptoNewsRouteImport.update({
+  id: '/crypto-news',
+  path: '/crypto-news',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FaqRoute = FaqRouteImport.update({
@@ -100,6 +125,16 @@ const HelpRoute = HelpRouteImport.update({
   path: '/help',
   getParentRoute: () => rootRouteImport,
 } as any)
+const InvestingRoute = InvestingRouteImport.update({
+  id: '/investing',
+  path: '/investing',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NewsletterRoute = NewsletterRouteImport.update({
+  id: '/newsletter',
+  path: '/newsletter',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
@@ -108,6 +143,11 @@ const PrivacyRoute = PrivacyRouteImport.update({
 const ReviewsRoute = ReviewsRouteImport.update({
   id: '/reviews',
   path: '/reviews',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StockMarketRoute = StockMarketRouteImport.update({
+  id: '/stock-market',
+  path: '/stock-market',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TermsRoute = TermsRouteImport.update({
@@ -135,6 +175,12 @@ const AuthenticatedAiBotsRoute = AuthenticatedAiBotsRouteImport.update({
   path: '/ai-bots',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedAnotherMarketRoute =
+  AuthenticatedAnotherMarketRouteImport.update({
+    id: '/another-market',
+    path: '/another-market',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedCopyTradingRoute =
   AuthenticatedCopyTradingRouteImport.update({
     id: '/copy-trading',
@@ -200,6 +246,12 @@ const AuthenticatedMiningRoute = AuthenticatedMiningRouteImport.update({
   path: '/mining',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedMirrorMarketRoute =
+  AuthenticatedMirrorMarketRouteImport.update({
+    id: '/mirror-market',
+    path: '/mirror-market',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedPerformanceRoute =
   AuthenticatedPerformanceRouteImport.update({
     id: '/performance',
@@ -251,6 +303,16 @@ const AuthenticatedWithdrawRoute = AuthenticatedWithdrawRouteImport.update({
   path: '/withdraw',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const ApiMobileRoute = ApiMobileRouteImport.update({
+  id: '/api/mobile',
+  path: '/api/mobile',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiNewsletterTrackRoute = ApiNewsletterTrackRouteImport.update({
+  id: '/api/newsletter-track',
+  path: '/api/newsletter-track',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const JoinTokenRoute = JoinTokenRouteImport.update({
   id: '/join/$token',
   path: '/join/$token',
@@ -298,17 +360,24 @@ export interface FileRoutesByFullPath {
   '/about': typeof AboutRoute
   '/auth': typeof AuthRoute
   '/blog': typeof BlogRoute
+  '/business-economy': typeof BusinessEconomyRoute
   '/careers': typeof CareersRoute
   '/company': typeof CompanyRoute
+  '/contact': typeof ContactRoute
+  '/crypto-news': typeof CryptoNewsRoute
   '/faq': typeof FaqRoute
   '/help': typeof HelpRoute
+  '/investing': typeof InvestingRoute
+  '/newsletter': typeof NewsletterRoute
   '/privacy': typeof PrivacyRoute
   '/reviews': typeof ReviewsRoute
+  '/stock-market': typeof StockMarketRoute
   '/terms': typeof TermsRoute
   '/activity': typeof AuthenticatedActivityRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/agent': typeof AuthenticatedAgentRoute
   '/ai-bots': typeof AuthenticatedAiBotsRoute
+  '/another-market': typeof AuthenticatedAnotherMarketRoute
   '/copy-trading': typeof AuthenticatedCopyTradingRoute
   '/crypto-wallet': typeof AuthenticatedCryptoWalletRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
@@ -321,6 +390,7 @@ export interface FileRoutesByFullPath {
   '/live-markets': typeof AuthenticatedLiveMarketsRoute
   '/loans': typeof AuthenticatedLoansRoute
   '/mining': typeof AuthenticatedMiningRoute
+  '/mirror-market': typeof AuthenticatedMirrorMarketRoute
   '/performance': typeof AuthenticatedPerformanceRoute
   '/portfolio': typeof AuthenticatedPortfolioRoute
   '/profile': typeof AuthenticatedProfileRoute
@@ -331,6 +401,8 @@ export interface FileRoutesByFullPath {
   '/transfer': typeof AuthenticatedTransferRoute
   '/wallet': typeof AuthenticatedWalletRoute
   '/withdraw': typeof AuthenticatedWithdrawRoute
+  '/api/mobile': typeof ApiMobileRoute
+  '/api/newsletter-track': typeof ApiNewsletterTrackRoute
   '/join/$token': typeof JoinTokenRoute
   '/learn/$slug': typeof LearnSlugRoute
   '/pay/$token': typeof PayTokenRoute
@@ -345,17 +417,24 @@ export interface FileRoutesByTo {
   '/about': typeof AboutRoute
   '/auth': typeof AuthRoute
   '/blog': typeof BlogRoute
+  '/business-economy': typeof BusinessEconomyRoute
   '/careers': typeof CareersRoute
   '/company': typeof CompanyRoute
+  '/contact': typeof ContactRoute
+  '/crypto-news': typeof CryptoNewsRoute
   '/faq': typeof FaqRoute
   '/help': typeof HelpRoute
+  '/investing': typeof InvestingRoute
+  '/newsletter': typeof NewsletterRoute
   '/privacy': typeof PrivacyRoute
   '/reviews': typeof ReviewsRoute
+  '/stock-market': typeof StockMarketRoute
   '/terms': typeof TermsRoute
   '/activity': typeof AuthenticatedActivityRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/agent': typeof AuthenticatedAgentRoute
   '/ai-bots': typeof AuthenticatedAiBotsRoute
+  '/another-market': typeof AuthenticatedAnotherMarketRoute
   '/copy-trading': typeof AuthenticatedCopyTradingRoute
   '/crypto-wallet': typeof AuthenticatedCryptoWalletRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
@@ -368,6 +447,7 @@ export interface FileRoutesByTo {
   '/live-markets': typeof AuthenticatedLiveMarketsRoute
   '/loans': typeof AuthenticatedLoansRoute
   '/mining': typeof AuthenticatedMiningRoute
+  '/mirror-market': typeof AuthenticatedMirrorMarketRoute
   '/performance': typeof AuthenticatedPerformanceRoute
   '/portfolio': typeof AuthenticatedPortfolioRoute
   '/profile': typeof AuthenticatedProfileRoute
@@ -378,6 +458,8 @@ export interface FileRoutesByTo {
   '/transfer': typeof AuthenticatedTransferRoute
   '/wallet': typeof AuthenticatedWalletRoute
   '/withdraw': typeof AuthenticatedWithdrawRoute
+  '/api/mobile': typeof ApiMobileRoute
+  '/api/newsletter-track': typeof ApiNewsletterTrackRoute
   '/join/$token': typeof JoinTokenRoute
   '/learn/$slug': typeof LearnSlugRoute
   '/pay/$token': typeof PayTokenRoute
@@ -394,17 +476,24 @@ export interface FileRoutesById {
   '/about': typeof AboutRoute
   '/auth': typeof AuthRoute
   '/blog': typeof BlogRoute
+  '/business-economy': typeof BusinessEconomyRoute
   '/careers': typeof CareersRoute
   '/company': typeof CompanyRoute
+  '/contact': typeof ContactRoute
+  '/crypto-news': typeof CryptoNewsRoute
   '/faq': typeof FaqRoute
   '/help': typeof HelpRoute
+  '/investing': typeof InvestingRoute
+  '/newsletter': typeof NewsletterRoute
   '/privacy': typeof PrivacyRoute
   '/reviews': typeof ReviewsRoute
+  '/stock-market': typeof StockMarketRoute
   '/terms': typeof TermsRoute
   '/_authenticated/activity': typeof AuthenticatedActivityRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRoute
   '/_authenticated/agent': typeof AuthenticatedAgentRoute
   '/_authenticated/ai-bots': typeof AuthenticatedAiBotsRoute
+  '/_authenticated/another-market': typeof AuthenticatedAnotherMarketRoute
   '/_authenticated/copy-trading': typeof AuthenticatedCopyTradingRoute
   '/_authenticated/crypto-wallet': typeof AuthenticatedCryptoWalletRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
@@ -417,6 +506,7 @@ export interface FileRoutesById {
   '/_authenticated/live-markets': typeof AuthenticatedLiveMarketsRoute
   '/_authenticated/loans': typeof AuthenticatedLoansRoute
   '/_authenticated/mining': typeof AuthenticatedMiningRoute
+  '/_authenticated/mirror-market': typeof AuthenticatedMirrorMarketRoute
   '/_authenticated/performance': typeof AuthenticatedPerformanceRoute
   '/_authenticated/portfolio': typeof AuthenticatedPortfolioRoute
   '/_authenticated/profile': typeof AuthenticatedProfileRoute
@@ -427,6 +517,8 @@ export interface FileRoutesById {
   '/_authenticated/transfer': typeof AuthenticatedTransferRoute
   '/_authenticated/wallet': typeof AuthenticatedWalletRoute
   '/_authenticated/withdraw': typeof AuthenticatedWithdrawRoute
+  '/api/mobile': typeof ApiMobileRoute
+  '/api/newsletter-track': typeof ApiNewsletterTrackRoute
   '/join/$token': typeof JoinTokenRoute
   '/learn/$slug': typeof LearnSlugRoute
   '/pay/$token': typeof PayTokenRoute
@@ -443,17 +535,24 @@ export interface FileRouteTypes {
     | '/about'
     | '/auth'
     | '/blog'
+    | '/business-economy'
     | '/careers'
     | '/company'
+    | '/contact'
+    | '/crypto-news'
     | '/faq'
     | '/help'
+    | '/investing'
+    | '/newsletter'
     | '/privacy'
     | '/reviews'
+    | '/stock-market'
     | '/terms'
     | '/activity'
     | '/admin'
     | '/agent'
     | '/ai-bots'
+    | '/another-market'
     | '/copy-trading'
     | '/crypto-wallet'
     | '/dashboard'
@@ -466,6 +565,7 @@ export interface FileRouteTypes {
     | '/live-markets'
     | '/loans'
     | '/mining'
+    | '/mirror-market'
     | '/performance'
     | '/portfolio'
     | '/profile'
@@ -476,6 +576,8 @@ export interface FileRouteTypes {
     | '/transfer'
     | '/wallet'
     | '/withdraw'
+    | '/api/mobile'
+    | '/api/newsletter-track'
     | '/join/$token'
     | '/learn/$slug'
     | '/pay/$token'
@@ -490,17 +592,24 @@ export interface FileRouteTypes {
     | '/about'
     | '/auth'
     | '/blog'
+    | '/business-economy'
     | '/careers'
     | '/company'
+    | '/contact'
+    | '/crypto-news'
     | '/faq'
     | '/help'
+    | '/investing'
+    | '/newsletter'
     | '/privacy'
     | '/reviews'
+    | '/stock-market'
     | '/terms'
     | '/activity'
     | '/admin'
     | '/agent'
     | '/ai-bots'
+    | '/another-market'
     | '/copy-trading'
     | '/crypto-wallet'
     | '/dashboard'
@@ -513,6 +622,7 @@ export interface FileRouteTypes {
     | '/live-markets'
     | '/loans'
     | '/mining'
+    | '/mirror-market'
     | '/performance'
     | '/portfolio'
     | '/profile'
@@ -523,6 +633,8 @@ export interface FileRouteTypes {
     | '/transfer'
     | '/wallet'
     | '/withdraw'
+    | '/api/mobile'
+    | '/api/newsletter-track'
     | '/join/$token'
     | '/learn/$slug'
     | '/pay/$token'
@@ -538,17 +650,24 @@ export interface FileRouteTypes {
     | '/about'
     | '/auth'
     | '/blog'
+    | '/business-economy'
     | '/careers'
     | '/company'
+    | '/contact'
+    | '/crypto-news'
     | '/faq'
     | '/help'
+    | '/investing'
+    | '/newsletter'
     | '/privacy'
     | '/reviews'
+    | '/stock-market'
     | '/terms'
     | '/_authenticated/activity'
     | '/_authenticated/admin'
     | '/_authenticated/agent'
     | '/_authenticated/ai-bots'
+    | '/_authenticated/another-market'
     | '/_authenticated/copy-trading'
     | '/_authenticated/crypto-wallet'
     | '/_authenticated/dashboard'
@@ -561,6 +680,7 @@ export interface FileRouteTypes {
     | '/_authenticated/live-markets'
     | '/_authenticated/loans'
     | '/_authenticated/mining'
+    | '/_authenticated/mirror-market'
     | '/_authenticated/performance'
     | '/_authenticated/portfolio'
     | '/_authenticated/profile'
@@ -571,6 +691,8 @@ export interface FileRouteTypes {
     | '/_authenticated/transfer'
     | '/_authenticated/wallet'
     | '/_authenticated/withdraw'
+    | '/api/mobile'
+    | '/api/newsletter-track'
     | '/join/$token'
     | '/learn/$slug'
     | '/pay/$token'
@@ -587,13 +709,21 @@ export interface RootRouteChildren {
   AboutRoute: typeof AboutRoute
   AuthRoute: typeof AuthRoute
   BlogRoute: typeof BlogRoute
+  BusinessEconomyRoute: typeof BusinessEconomyRoute
   CareersRoute: typeof CareersRoute
   CompanyRoute: typeof CompanyRoute
+  ContactRoute: typeof ContactRoute
+  CryptoNewsRoute: typeof CryptoNewsRoute
   FaqRoute: typeof FaqRoute
   HelpRoute: typeof HelpRoute
+  InvestingRoute: typeof InvestingRoute
+  NewsletterRoute: typeof NewsletterRoute
   PrivacyRoute: typeof PrivacyRoute
   ReviewsRoute: typeof ReviewsRoute
+  StockMarketRoute: typeof StockMarketRoute
   TermsRoute: typeof TermsRoute
+  ApiMobileRoute: typeof ApiMobileRoute
+  ApiNewsletterTrackRoute: typeof ApiNewsletterTrackRoute
   JoinTokenRoute: typeof JoinTokenRoute
   LearnSlugRoute: typeof LearnSlugRoute
   PayTokenRoute: typeof PayTokenRoute
@@ -641,6 +771,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BlogRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/business-economy': {
+      id: '/business-economy'
+      path: '/business-economy'
+      fullPath: '/business-economy'
+      preLoaderRoute: typeof BusinessEconomyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/careers': {
       id: '/careers'
       path: '/careers'
@@ -653,6 +790,20 @@ declare module '@tanstack/react-router' {
       path: '/company'
       fullPath: '/company'
       preLoaderRoute: typeof CompanyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/contact': {
+      id: '/contact'
+      path: '/contact'
+      fullPath: '/contact'
+      preLoaderRoute: typeof ContactRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/crypto-news': {
+      id: '/crypto-news'
+      path: '/crypto-news'
+      fullPath: '/crypto-news'
+      preLoaderRoute: typeof CryptoNewsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/faq': {
@@ -669,6 +820,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HelpRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/investing': {
+      id: '/investing'
+      path: '/investing'
+      fullPath: '/investing'
+      preLoaderRoute: typeof InvestingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/newsletter': {
+      id: '/newsletter'
+      path: '/newsletter'
+      fullPath: '/newsletter'
+      preLoaderRoute: typeof NewsletterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/privacy': {
       id: '/privacy'
       path: '/privacy'
@@ -681,6 +846,13 @@ declare module '@tanstack/react-router' {
       path: '/reviews'
       fullPath: '/reviews'
       preLoaderRoute: typeof ReviewsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stock-market': {
+      id: '/stock-market'
+      path: '/stock-market'
+      fullPath: '/stock-market'
+      preLoaderRoute: typeof StockMarketRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/terms': {
@@ -716,6 +888,13 @@ declare module '@tanstack/react-router' {
       path: '/ai-bots'
       fullPath: '/ai-bots'
       preLoaderRoute: typeof AuthenticatedAiBotsRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/another-market': {
+      id: '/_authenticated/another-market'
+      path: '/another-market'
+      fullPath: '/another-market'
+      preLoaderRoute: typeof AuthenticatedAnotherMarketRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/copy-trading': {
@@ -802,6 +981,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedMiningRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/mirror-market': {
+      id: '/_authenticated/mirror-market'
+      path: '/mirror-market'
+      fullPath: '/mirror-market'
+      preLoaderRoute: typeof AuthenticatedMirrorMarketRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/performance': {
       id: '/_authenticated/performance'
       path: '/performance'
@@ -872,6 +1058,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWithdrawRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/api/mobile': {
+      id: '/api/mobile'
+      path: '/api/mobile'
+      fullPath: '/api/mobile'
+      preLoaderRoute: typeof ApiMobileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/newsletter-track': {
+      id: '/api/newsletter-track'
+      path: '/api/newsletter-track'
+      fullPath: '/api/newsletter-track'
+      preLoaderRoute: typeof ApiNewsletterTrackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/join/$token': {
       id: '/join/$token'
       path: '/join/$token'
@@ -936,6 +1136,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedAdminRoute: typeof AuthenticatedAdminRoute
   AuthenticatedAgentRoute: typeof AuthenticatedAgentRoute
   AuthenticatedAiBotsRoute: typeof AuthenticatedAiBotsRoute
+  AuthenticatedAnotherMarketRoute: typeof AuthenticatedAnotherMarketRoute
   AuthenticatedCopyTradingRoute: typeof AuthenticatedCopyTradingRoute
   AuthenticatedCryptoWalletRoute: typeof AuthenticatedCryptoWalletRoute
   AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
@@ -948,6 +1149,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedLiveMarketsRoute: typeof AuthenticatedLiveMarketsRoute
   AuthenticatedLoansRoute: typeof AuthenticatedLoansRoute
   AuthenticatedMiningRoute: typeof AuthenticatedMiningRoute
+  AuthenticatedMirrorMarketRoute: typeof AuthenticatedMirrorMarketRoute
   AuthenticatedPerformanceRoute: typeof AuthenticatedPerformanceRoute
   AuthenticatedPortfolioRoute: typeof AuthenticatedPortfolioRoute
   AuthenticatedProfileRoute: typeof AuthenticatedProfileRoute
@@ -965,6 +1167,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedAdminRoute: AuthenticatedAdminRoute,
   AuthenticatedAgentRoute: AuthenticatedAgentRoute,
   AuthenticatedAiBotsRoute: AuthenticatedAiBotsRoute,
+  AuthenticatedAnotherMarketRoute: AuthenticatedAnotherMarketRoute,
   AuthenticatedCopyTradingRoute: AuthenticatedCopyTradingRoute,
   AuthenticatedCryptoWalletRoute: AuthenticatedCryptoWalletRoute,
   AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
@@ -977,6 +1180,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedLiveMarketsRoute: AuthenticatedLiveMarketsRoute,
   AuthenticatedLoansRoute: AuthenticatedLoansRoute,
   AuthenticatedMiningRoute: AuthenticatedMiningRoute,
+  AuthenticatedMirrorMarketRoute: AuthenticatedMirrorMarketRoute,
   AuthenticatedPerformanceRoute: AuthenticatedPerformanceRoute,
   AuthenticatedPortfolioRoute: AuthenticatedPortfolioRoute,
   AuthenticatedProfileRoute: AuthenticatedProfileRoute,
@@ -999,13 +1203,21 @@ const rootRouteChildren: RootRouteChildren = {
   AboutRoute: AboutRoute,
   AuthRoute: AuthRoute,
   BlogRoute: BlogRoute,
+  BusinessEconomyRoute: BusinessEconomyRoute,
   CareersRoute: CareersRoute,
   CompanyRoute: CompanyRoute,
+  ContactRoute: ContactRoute,
+  CryptoNewsRoute: CryptoNewsRoute,
   FaqRoute: FaqRoute,
   HelpRoute: HelpRoute,
+  InvestingRoute: InvestingRoute,
+  NewsletterRoute: NewsletterRoute,
   PrivacyRoute: PrivacyRoute,
   ReviewsRoute: ReviewsRoute,
+  StockMarketRoute: StockMarketRoute,
   TermsRoute: TermsRoute,
+  ApiMobileRoute: ApiMobileRoute,
+  ApiNewsletterTrackRoute: ApiNewsletterTrackRoute,
   JoinTokenRoute: JoinTokenRoute,
   LearnSlugRoute: LearnSlugRoute,
   PayTokenRoute: PayTokenRoute,
@@ -1018,13 +1230,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

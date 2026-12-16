@@ -118,7 +118,7 @@ function SignalCard({
       </ul>
       <div className="mt-auto pt-4">
         {isSubbed ? (
-          <Button variant="outline" className="w-full" onClick={() => { onUnsub(subId!); toast.success("Unsubscribed"); }}>Cancel Subscription</Button>
+          <Button variant="outline" className="w-full" onClick={() => { if (!allowed) { onBlocked(); return; } onUnsub(subId!); toast.success("Unsubscribed"); }}>Cancel Subscription</Button>
         ) : (
           <Button className="w-full gradient-primary text-primary-foreground" onClick={() => { if (!allowed) { onBlocked(); return; } setAmt(s.price); setOpen(true); }}>Subscribe Now</Button>
         )}

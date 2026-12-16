@@ -171,6 +171,10 @@ function Page() {
         subheading="Swipe across active bots to monitor returns or stop and withdraw."
         items={carouselItems}
         onStop={(id) => {
+          if (!access.allowed) {
+            setRestrictedOpen(true);
+            return;
+          }
           const res = deactivateBot(id);
           if (res.forfeited && res.forfeitedProfit > 0) {
             toast.warning(`Bot stopped early — ${fmtUsd(res.forfeitedProfit)} profit forfeited, ${fmtUsd(res.returned)} principal returned.`);

@@ -17,12 +17,12 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { loadCloudReviews } from "@/lib/reviews-cloud";
-import { useStore, computeWalletStats, COINS, COIN_RATES, COIN_CATALOG, ALL_NETWORKS, ALL_SERVICE_KEYS, DEFAULT_TX_TYPES, PROFIT_SOURCES, type FeatureKey, type LoanRatePeriod, type CryptoTx, type ServiceAccessKey, type User, LOAN_PERIOD_DAYS } from "@/lib/store";
+import { useStore, computeWalletStats, COINS, COIN_RATES, COIN_CATALOG, ALL_NETWORKS, ALL_SERVICE_KEYS, DEFAULT_TX_TYPES, PROFIT_SOURCES, ACCOUNT_RESTRICTED_MESSAGE, type FeatureKey, type LoanRatePeriod, type CryptoTx, type ServiceAccessKey, type User, type MarketServiceCategory, type MarketServiceItem, LOAN_PERIOD_DAYS } from "@/lib/store";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { fmtUsd } from "@/lib/prices";
 import { toast } from "sonner";
-import { Users, Bot, Zap, Copy, Receipt, Bell, ShieldCheck, ShieldOff, Plus, Trash2, Cpu, Star, Sparkles, PieChart, ArrowDownUp, Settings, Fingerprint, TicketPercent, Banknote, MessagesSquare, Wallet, QrCode, Power, LogIn, Plug, Link2, Mail, Send, Gift, Loader2, ChevronDown, ChevronUp, Phone, TrendingUp, Pause, Play, Lock, Unplug, Check, Newspaper } from "lucide-react";
+import { Users, Bot, Zap, Copy, Receipt, Bell, ShieldCheck, ShieldOff, Plus, Trash2, Cpu, Star, Sparkles, PieChart, ArrowDownUp, Settings, Fingerprint, TicketPercent, Banknote, MessagesSquare, Wallet, QrCode, Power, LogIn, Plug, Link2, Mail, Send, Gift, Loader2, ChevronDown, ChevronUp, Phone, TrendingUp, Pause, Play, Lock, Unplug, Check, Newspaper, CandlestickChart, Ban } from "lucide-react";
 import { AdminRightsTab, AutoTradeTab } from "@/components/admin-control";
 import { MenuTagsTab } from "@/components/admin-menu-tags";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -100,6 +100,7 @@ const SECTIONS: { group: string; items: { id: string; label: string; icon: any; 
     { id: "bots", label: "AI Bots", icon: Bot, render: () => <BotsTab /> },
     { id: "signals", label: "Premium Signals", icon: Zap, render: () => <SignalsTab /> },
     { id: "traders", label: "Copy Traders", icon: Copy, render: () => <TradersTab /> },
+    { id: "mirror-market", label: "Mirror Market", icon: CandlestickChart, render: () => <MirrorMarketAdminTab /> },
     { id: "mining", label: "Mining & Gold", icon: Cpu, render: () => <MiningTab /> },
   ]},
   { group: "Engagement", items: [
@@ -121,8 +122,15 @@ const SECTIONS: { group: string; items: { id: string; label: string; icon: any; 
 
 function AdminConsole() {
   useEffect(() => { void loadCloudReviews(); }, []);
-  const [active, setActive] = useState("users");
   const flat = SECTIONS.flatMap((g) => g.items);
+  const [active, setActive] = useState(() => {
+    if (typeof window !== "undefined") {
+      const tab = new URLSearchParams(window.location.search).get("tab");
+      if (tab === "another-market") return "mirror-market";
+      if (tab && SECTIONS.some((g) => g.items.some((i) => i.id === tab))) return tab;
+    }
+    return "users";
+  });
   const current = flat.find((i) => i.id === active) ?? flat[0]!;
 
   return (
@@ -369,6 +377,13 @@ function ServiceStatusActions({
 function ServiceAccessButton({ user }: { user: User }) {
   const setUserServiceAccess = useStore((s) => s.setUserServiceAccess);
   const setUserServiceReason = useStore((s) => s.setUserServiceReason);
+  const botActivations = useStore((s) => s.botActivations);
+  const copyPositions = useStore((s) => s.copyPositions);
+  const marketPositions = useStore((s) => s.marketPositions) ?? [];
+  const miningContracts = useStore((s) => s.miningContracts);
+  const miningPlans = useStore((s) => s.miningPlans);
+  const investments = useStore((s) => s.investments);
+  const signalSubs = useStore((s) => s.signalSubs);
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState(user.serviceBlockedReason ?? "");
   const disabledSet = new Set<ServiceAccessKey>(user.disabledServices ?? []);
@@ -376,6 +391,28 @@ function ServiceAccessButton({ user }: { user: User }) {
   useEffect(() => {
     setReason(user.serviceBlockedReason ?? "");
   }, [user.serviceBlockedReason]);
+
+  const goldPlanIds = new Set(miningPlans.filter((p) => p.kind === "gold").map((p) => p.id));
+  const isConnected = (key: ServiceAccessKey): boolean => {
+    switch (key) {
+      case "aiBots":
+        return botActivations.some((a) => a.userId === user.id && a.active);
+      case "copyTrading":
+        return copyPositions.some((p) => p.userId === user.id && p.active);
+      case "anotherMarket":
+        return marketPositions.some((p) => p.userId === user.id && p.active);
+      case "mining":
+        return miningContracts.some((c) => c.userId === user.id && c.active && !goldPlanIds.has(c.planId));
+      case "goldMining":
+        return miningContracts.some((c) => c.userId === user.id && c.active && goldPlanIds.has(c.planId));
+      case "investmentPlans":
+        return investments.some((iv) => iv.userId === user.id && iv.active);
+      case "signals":
+        return signalSubs.some((s) => s.userId === user.id && s.active);
+      default:
+        return false;
+    }
+  };
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -395,7 +432,7 @@ function ServiceAccessButton({ user }: { user: User }) {
           <DialogTitle>Service Access — {user.fullName}</DialogTitle>
         </DialogHeader>
         <p className="text-xs text-muted-foreground">
-          Control which investment services {user.email} can open or start. Disabled services display a custom restriction dialog on the user&apos;s screen.
+          Control which services {user.email} can use, including connected services. Blocked services show a restriction popup whenever the member tries to open or interact with them.
         </p>
 
         <div className="flex flex-wrap gap-2">
@@ -416,32 +453,45 @@ function ServiceAccessButton({ user }: { user: User }) {
             className="border-destructive/40 text-destructive hover:bg-destructive/10"
             onClick={() => {
               setUserServiceAccess(user.id, "all", false, reason);
-              toast.success(`All services disabled for ${user.fullName}`);
+              toast.success(`All services blocked for ${user.fullName}`);
             }}
           >
-            Disable All
+            Block All
           </Button>
         </div>
 
         <div className="space-y-2">
           {ALL_SERVICE_KEYS.map((svc) => {
             const enabled = !disabledSet.has(svc.key);
+            const connected = isConnected(svc.key);
             return (
               <label
                 key={svc.key}
-                className="flex items-center justify-between rounded-lg border border-border/50 p-3 text-sm"
+                className="flex items-center justify-between gap-2 rounded-lg border border-border/50 p-3 text-sm"
               >
-                <div>
-                  <div className="font-medium">{svc.label}</div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 font-medium">
+                    <span>{svc.label}</span>
+                    {connected && (
+                      <Badge variant="outline" className="border-primary/40 bg-primary/10 px-1.5 py-0 text-[10px] text-primary">
+                        Connected
+                      </Badge>
+                    )}
+                    {!enabled && (
+                      <Badge variant="outline" className="border-destructive/40 bg-destructive/10 px-1.5 py-0 text-[10px] text-destructive">
+                        Blocked
+                      </Badge>
+                    )}
+                  </div>
                   <div className="text-xs text-muted-foreground">
-                    {enabled ? "User can access and activate" : "Restricted — shows access popup"}
+                    {enabled ? "User can access and operate" : "Blocked — popup shown on visit or connected action"}
                   </div>
                 </div>
                 <Switch
                   checked={enabled}
                   onCheckedChange={(v) => {
                     setUserServiceAccess(user.id, svc.key, v, reason);
-                    toast.success(`${svc.label} ${v ? "enabled" : "disabled"} for ${user.fullName}`);
+                    toast.success(`${svc.label} ${v ? "enabled" : "blocked"} for ${user.fullName}`);
                   }}
                 />
               </label>
@@ -450,22 +500,22 @@ function ServiceAccessButton({ user }: { user: User }) {
         </div>
 
         <div className="space-y-2 border-t border-border/50 pt-3">
-          <Label className="text-xs">Custom Restriction Message (shown in user popup)</Label>
+          <Label className="text-xs">Optional Admin Note (shown beneath the blocked message)</Label>
           <Textarea
             rows={3}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            placeholder="e.g. Complete tier-2 verification or contact your account manager to unlock this service."
+            placeholder="Optional extra guidance shown below the default blocked popup message."
           />
           <Button
             size="sm"
             className="gradient-primary text-primary-foreground"
             onClick={() => {
               setUserServiceReason(user.id, reason.trim());
-              toast.success("Restriction message updated");
+              toast.success("Restriction note updated");
             }}
           >
-            Save Restriction Message
+            Save Restriction Note
           </Button>
         </div>
       </DialogContent>
@@ -477,9 +527,19 @@ type InspectorServiceTab =
   | "all"
   | "bots"
   | "copy"
+  | "anotherMarket"
   | "mining"
   | "plans"
   | "signals";
+
+const INSPECTOR_TO_SERVICE_KEY: Record<Exclude<InspectorServiceTab, "all">, ServiceAccessKey> = {
+  bots: "aiBots",
+  copy: "copyTrading",
+  anotherMarket: "anotherMarket",
+  mining: "mining",
+  plans: "investmentPlans",
+  signals: "signals",
+};
 
 function UserInvestmentsInspector({
   userId,
@@ -497,31 +557,41 @@ function UserInvestmentsInspector({
   const [openGroups, setOpenGroups] = useState<Record<Exclude<InspectorServiceTab, "all">, boolean>>({
     bots: true,
     copy: true,
+    anotherMarket: true,
     mining: true,
     plans: true,
     signals: true,
   });
 
+  const targetUser = useStore((s) => s.users.find((u) => u.id === userId));
+  const setUserServiceAccess = useStore((s) => s.setUserServiceAccess);
+  const pauseAnotherMarketPosition = useStore((s) => s.pauseAnotherMarketPosition);
+  const adminCloseAnotherMarketPosition = useStore((s) => s.adminCloseAnotherMarketPosition);
   const botActivations = useStore((s) => s.botActivations).filter((a) => a.userId === userId);
   const copyPositions = useStore((s) => s.copyPositions).filter((p) => p.userId === userId);
+  const marketPositions = (useStore((s) => s.marketPositions) ?? []).filter((p) => p.userId === userId);
   const miningContracts = useStore((s) => s.miningContracts).filter((c) => c.userId === userId);
   const investments = useStore((s) => s.investments).filter((iv) => iv.userId === userId);
   const signalSubs = useStore((s) => s.signalSubs).filter((sub) => sub.userId === userId);
   const bots = useStore((s) => s.bots);
   const traders = useStore((s) => s.traders);
+  const marketServices = useStore((s) => s.marketServices) ?? [];
   const miningPlans = useStore((s) => s.miningPlans);
   const investmentPlans = useStore((s) => s.investmentPlans);
   const signals = useStore((s) => s.signals);
+  const disabledSet = new Set<ServiceAccessKey>(targetUser?.disabledServices ?? []);
 
   const activeCount =
     botActivations.filter((a) => a.active).length +
     copyPositions.filter((p) => p.active).length +
+    marketPositions.filter((p) => p.active).length +
     miningContracts.filter((c) => c.active).length +
     investments.filter((i) => i.active).length +
     signalSubs.filter((s) => s.active).length;
   const totalCount =
     botActivations.length +
     copyPositions.length +
+    marketPositions.length +
     miningContracts.length +
     investments.length +
     signalSubs.length;
@@ -544,6 +614,12 @@ function UserInvestmentsInspector({
       label: "Copy Trading",
       total: copyPositions.length,
       active: copyPositions.filter((p) => p.active).length,
+    },
+    {
+      key: "anotherMarket",
+      label: "Mirror Market",
+      total: marketPositions.length,
+      active: marketPositions.filter((p) => p.active).length,
     },
     {
       key: "mining",
@@ -572,6 +648,7 @@ function UserInvestmentsInspector({
     setOpenGroups({
       bots: open,
       copy: open,
+      anotherMarket: open,
       mining: open,
       plans: open,
       signals: open,
@@ -599,36 +676,69 @@ function UserInvestmentsInspector({
     active: number,
   ) => {
     const isOpen = serviceTab !== "all" || openGroups[key];
+    const svcKey = INSPECTOR_TO_SERVICE_KEY[key];
+    const isBlocked = disabledSet.has(svcKey);
     return (
-      <button
-        type="button"
-        onClick={() => {
-          if (serviceTab === "all") toggleGroup(key);
-          else onServiceTabChange("all");
-        }}
-        className="flex w-full items-center justify-between rounded-md bg-muted/30 px-2.5 py-1.5 text-left transition-colors hover:bg-muted/50"
-      >
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/30 px-2.5 py-1.5">
+        <button
+          type="button"
+          onClick={() => {
+            if (serviceTab === "all") toggleGroup(key);
+            else onServiceTabChange("all");
+          }}
+          className="flex min-w-0 flex-1 items-center gap-2 text-left transition-colors hover:opacity-85"
+        >
           <span className="text-xs font-semibold text-foreground">{title}</span>
           <span className="text-[11px] tabular-nums text-muted-foreground">
             {active} active · {total} total
           </span>
-        </div>
-        <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-          {serviceTab === "all" ? (
-            <>
-              {isOpen ? "Collapse" : "Expand"}
-              {isOpen ? (
-                <ChevronUp className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5" />
-              )}
-            </>
-          ) : (
-            "Show all"
+          {isBlocked && (
+            <Badge variant="outline" className="border-destructive/40 bg-destructive/10 px-1.5 py-0 text-[10px] text-destructive">
+              Blocked
+            </Badge>
           )}
-        </span>
-      </button>
+        </button>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className={`h-6 px-2 text-[11px] whitespace-nowrap ${
+              isBlocked
+                ? "border-success/40 text-success hover:bg-success/10"
+                : "border-destructive/40 text-destructive hover:bg-destructive/10"
+            }`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setUserServiceAccess(userId, svcKey, isBlocked);
+              toast.success(`${title} ${isBlocked ? "unblocked" : "blocked"} for ${targetUser?.fullName ?? "user"}`);
+            }}
+          >
+            {isBlocked ? "Unblock Service" : "Block Service"}
+          </Button>
+          <button
+            type="button"
+            onClick={() => {
+              if (serviceTab === "all") toggleGroup(key);
+              else onServiceTabChange("all");
+            }}
+            className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
+          >
+            {serviceTab === "all" ? (
+              <>
+                {isOpen ? "Collapse" : "Expand"}
+                {isOpen ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+              </>
+            ) : (
+              "Show all"
+            )}
+          </button>
+        </div>
+      </div>
     );
   };
 
@@ -835,6 +945,87 @@ function UserInvestmentsInspector({
                 </div>
               )}
 
+              {showGroup("anotherMarket", marketPositions.length) && (
+                <div className="space-y-1.5">
+                  {renderSectionHeader(
+                    "anotherMarket",
+                    "Mirror Market",
+                    marketPositions.length,
+                    marketPositions.filter((p) => p.active).length,
+                  )}
+                  {(serviceTab !== "all" || openGroups.anotherMarket) &&
+                    (marketPositions.length === 0 ? (
+                      <div className="px-2 py-2 text-muted-foreground">
+                        No Mirror Market positions for this member.
+                      </div>
+                    ) : (
+                      marketPositions.map((p) => {
+                        const mkt = marketServices.find((m) => m.id === p.marketId);
+                        const pnl = p.currentValue - p.amountUsd;
+                        return (
+                          <div
+                            key={p.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/40 px-2.5 py-2"
+                          >
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-semibold text-foreground">
+                                {mkt?.symbol ?? p.symbol}
+                              </span>
+                              <Badge variant="outline" className={p.side === "buy" ? "border-success/40 text-success" : "border-destructive/40 text-destructive"}>
+                                {p.side.toUpperCase()} {p.leverage > 1 ? `${p.leverage}x` : "SPOT"}
+                              </Badge>
+                              <span className="tabular-nums text-muted-foreground">
+                                {new Date(p.createdAt).toLocaleDateString()}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2.5 tabular-nums">
+                              <span>
+                                Allocated: <strong>{fmtUsd(p.amountUsd)}</strong>
+                              </span>
+                              <span>
+                                Value: <strong>{fmtUsd(p.currentValue)}</strong>
+                              </span>
+                              <span className={pnl >= 0 ? "text-success" : "text-destructive"}>
+                                P&amp;L: <strong>{pnl >= 0 ? "+" : ""}{fmtUsd(pnl)}</strong>
+                              </span>
+                              {p.active ? (
+                                <>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 px-2 text-xs"
+                                    onClick={() => {
+                                      pauseAnotherMarketPosition(p.id, !p.paused);
+                                      toast.success(`${p.symbol} position ${p.paused ? "resumed" : "paused"}`);
+                                    }}
+                                  >
+                                    {p.paused ? "Resume" : "Pause"}
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 border-destructive/40 px-2 text-xs text-destructive hover:bg-destructive/10"
+                                    onClick={() => {
+                                      adminCloseAnotherMarketPosition(p.id);
+                                      toast.success(`${p.symbol} position closed`);
+                                    }}
+                                  >
+                                    Close
+                                  </Button>
+                                </>
+                              ) : (
+                                <Badge variant="outline" className="text-muted-foreground">Closed</Badge>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })
+                    ))}
+                </div>
+              )}
+
               {showGroup("mining", miningContracts.length) && (
                 <div className="space-y-1.5">
                   {renderSectionHeader(
@@ -1021,6 +1212,7 @@ function UserMemberRow({
   const wallets = useStore((s) => s.wallets);
   const cryptoWallets = useStore((s) => s.cryptoWallets);
   const setSuspended = useStore((s) => s.setSuspended);
+  const setRestricted = useStore((s) => s.setRestricted);
   const setVerified = useStore((s) => s.setVerified);
   const setUserFeature = useStore((s) => s.setUserFeature);
   const loginAsUser = useStore((s) => s.loginAsUser);
@@ -1028,6 +1220,10 @@ function UserMemberRow({
 
   const [servicesExpanded, setServicesExpanded] = useState(false);
   const [serviceTab, setServiceTab] = useState<InspectorServiceTab>("all");
+  const [restrictDialogOpen, setRestrictDialogOpen] = useState(false);
+  const [restrictReason, setRestrictReason] = useState(
+    u.restrictedReason || ACCOUNT_RESTRICTED_MESSAGE,
+  );
 
   const cryptoUsd = Object.entries(cryptoWallets[u.id] ?? {}).reduce(
     (s, [c, amt]) => s + amt * (COIN_RATES[c] ?? 0),
@@ -1051,6 +1247,14 @@ function UserMemberRow({
                 className="border-destructive/40 bg-destructive/15 font-semibold text-destructive"
               >
                 Blocked
+              </Badge>
+            )}
+            {u.restricted && (
+              <Badge
+                variant="outline"
+                className="border-amber-500/40 bg-amber-500/15 font-semibold text-amber-400"
+              >
+                Restricted
               </Badge>
             )}
             {u.verified && (
@@ -1128,6 +1332,67 @@ function UserMemberRow({
             </>
           )}
         </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={isSelf}
+          className={
+            u.restricted
+              ? "border-success/40 text-success hover:bg-success/10 whitespace-nowrap"
+              : "border-amber-500/40 text-amber-400 hover:bg-amber-500/10 whitespace-nowrap"
+          }
+          onClick={() => {
+            if (isSelf) {
+              toast.error("You cannot restrict your own account");
+              return;
+            }
+            if (u.restricted) {
+              setRestricted(u.id, false);
+              toast.success(`${u.fullName} re-enabled (restriction removed)`);
+            } else {
+              setRestrictReason(u.restrictedReason || ACCOUNT_RESTRICTED_MESSAGE);
+              setRestrictDialogOpen(true);
+            }
+          }}
+        >
+          <Ban className="mr-1 h-3.5 w-3.5" />
+          {u.restricted ? "Enable User" : "Disable User"}
+        </Button>
+        <Dialog open={restrictDialogOpen} onOpenChange={setRestrictDialogOpen}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Disable / Restrict {u.fullName}</DialogTitle>
+            </DialogHeader>
+            <p className="text-xs text-muted-foreground">
+              The member can still sign in and view their account, while seeing a persistent restriction notice and popup blocking trades, investments, and withdrawals.
+            </p>
+            <div className="space-y-2">
+              <Label className="text-xs">Restriction message</Label>
+              <Textarea
+                rows={3}
+                value={restrictReason}
+                onChange={(e) => setRestrictReason(e.target.value)}
+                placeholder={ACCOUNT_RESTRICTED_MESSAGE}
+              />
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" className="flex-1" onClick={() => setRestrictDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                className="flex-1 bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                onClick={() => {
+                  const finalReason = restrictReason.trim() || ACCOUNT_RESTRICTED_MESSAGE;
+                  setRestricted(u.id, true, finalReason);
+                  setRestrictDialogOpen(false);
+                  toast.success(`${u.fullName} disabled with restriction notice`);
+                }}
+              >
+                Disable User
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
         {u.role !== "admin" && <DeleteUserButton userId={u.id} name={u.fullName} />}
         {!isSelf && (
           <Button
@@ -3348,6 +3613,559 @@ function LoansTab() {
               </div>
             );
           })}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function MirrorMarketAdminTab() {
+  const marketServices = useStore((s) => s.marketServices) ?? [];
+  const marketPositions = useStore((s) => s.marketPositions) ?? [];
+  const users = useStore((s) => s.users);
+  const upsertMarketService = useStore((s) => s.upsertMarketService);
+  const deleteMarketService = useStore((s) => s.deleteMarketService);
+  const generateMarketServices = useStore((s) => s.generateMarketServices);
+  const pauseAnotherMarketPosition = useStore((s) => s.pauseAnotherMarketPosition);
+  const adminAdjustAnotherMarketPnl = useStore((s) => s.adminAdjustAnotherMarketPnl);
+  const adminCloseAnotherMarketPosition = useStore((s) => s.adminCloseAnotherMarketPosition);
+  const setUserServiceAccess = useStore((s) => s.setUserServiceAccess);
+
+  const blankForm = (): MarketServiceItem => ({
+    id: "",
+    symbol: "",
+    name: "",
+    pair: "/USDC",
+    chain: "SOL",
+    kind: "token",
+    category: "Trending",
+    price: 0.015,
+    pct5m: 1.2,
+    pct1h: 4.5,
+    pct6h: 9.8,
+    pct24h: 18.4,
+    mcap: 4500000,
+    liquidity: 420000,
+    vol24h: 1650000,
+    holders: 1850,
+    buys24h: 640,
+    sells24h: 410,
+    traders24h: 520,
+    contractAddress: "",
+    description: "",
+    dailyYieldPct: 2.1,
+    maxLeverage: 10,
+    active: true,
+  });
+
+  const [form, setForm] = useState<MarketServiceItem>(blankForm);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const [memberSearch, setMemberSearch] = useState("");
+
+  const activeMarkets = marketServices.filter((m) => m.active);
+  const openPositions = marketPositions.filter((p) => p.active);
+  const activeUserIds = new Set(openPositions.map((p) => p.userId));
+  const members = users.filter((u) => u.role !== "admin" && (isCloudId(u.id) || (u.id !== "demo-seed" && u.id !== "admin-seed")));
+
+  const filteredCatalog = marketServices.filter((m) => {
+    const q = catalogSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      m.symbol.toLowerCase().includes(q) ||
+      m.name.toLowerCase().includes(q) ||
+      m.category.toLowerCase().includes(q) ||
+      m.chain.toLowerCase().includes(q)
+    );
+  });
+
+  const filteredMembers = members.filter((u) => {
+    const q = memberSearch.trim().toLowerCase();
+    if (!q) return true;
+    return u.fullName.toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
+  });
+
+  const saveForm = () => {
+    const sym = form.symbol.trim().toUpperCase();
+    const nm = form.name.trim();
+    if (!sym || !nm) {
+      toast.error("Enter a market symbol and name");
+      return;
+    }
+    const id = editingId ?? `am_${sym.toLowerCase()}_${Math.random().toString(36).slice(2, 6)}`;
+    const pair = form.pair.trim() || `${sym}/${form.kind === "perp" ? "USD" : "USDC"}`;
+    const ca = form.contractAddress.trim() || `viet_${sym.toLowerCase()}_${id.slice(-4)}`;
+    upsertMarketService({
+      ...form,
+      id,
+      symbol: sym,
+      name: nm,
+      pair,
+      contractAddress: ca,
+      price: Math.max(0.000001, Number(form.price) || 0.01),
+      mcap: Math.max(0, Number(form.mcap) || 0),
+      liquidity: Math.max(0, Number(form.liquidity) || 0),
+      vol24h: Math.max(0, Number(form.vol24h) || 0),
+      dailyYieldPct: Number(form.dailyYieldPct) || 0,
+      maxLeverage: Math.max(1, Number(form.maxLeverage) || 1),
+    });
+    toast.success(editingId ? `Updated ${sym}` : `Added ${sym} to Mirror Market`);
+    setEditingId(null);
+    setForm(blankForm());
+  };
+
+  const startEdit = (m: MarketServiceItem) => {
+    setEditingId(m.id);
+    setForm({ ...m });
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Card className="glass-card p-3.5">
+          <div className="text-xs text-muted-foreground">Total Markets</div>
+          <div className="mt-1 font-[Space_Grotesk] text-xl font-bold tabular-nums">{marketServices.length}</div>
+        </Card>
+        <Card className="glass-card p-3.5">
+          <div className="text-xs text-muted-foreground">Live Markets</div>
+          <div className="mt-1 font-[Space_Grotesk] text-xl font-bold tabular-nums text-success">{activeMarkets.length}</div>
+        </Card>
+        <Card className="glass-card p-3.5">
+          <div className="text-xs text-muted-foreground">Open Positions</div>
+          <div className="mt-1 font-[Space_Grotesk] text-xl font-bold tabular-nums text-primary">{openPositions.length}</div>
+        </Card>
+        <Card className="glass-card p-3.5">
+          <div className="text-xs text-muted-foreground">Active Users</div>
+          <div className="mt-1 font-[Space_Grotesk] text-xl font-bold tabular-nums">{activeUserIds.size}</div>
+        </Card>
+      </div>
+
+      {/* Add / Edit Market Service */}
+      <Card className="glass-card p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="font-semibold">
+              {editingId ? `Edit Market — ${form.symbol}` : "Add Market / Token / Perp to Mirror Market"}
+            </div>
+            <div className="text-xs text-muted-foreground">
+              Add new tokens or perpetual pairs visible to members on the VIET AI Mirror Market terminal.
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {editingId && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setEditingId(null);
+                  setForm(blankForm());
+                }}
+              >
+                Cancel Edit
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                const count = generateMarketServices(3);
+                toast.success(`Generated ${count} new Mirror Market pairs`);
+              }}
+            >
+              <Sparkles className="mr-1 h-3.5 w-3.5" />
+              Generate Random Markets (+3)
+            </Button>
+          </div>
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-4">
+          <div>
+            <Label className="text-xs">Symbol</Label>
+            <Input
+              placeholder="e.g. VIETAI"
+              value={form.symbol}
+              onChange={(e) => setForm((f) => ({ ...f, symbol: e.target.value.toUpperCase() }))}
+            />
+          </div>
+          <div>
+            <Label className="text-xs">Name</Label>
+            <Input
+              placeholder="e.g. VIET AI Index"
+              value={form.name}
+              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+            />
+          </div>
+          <div>
+            <Label className="text-xs">Pair</Label>
+            <Input
+              placeholder="VIETAI/USDC"
+              value={form.pair}
+              onChange={(e) => setForm((f) => ({ ...f, pair: e.target.value }))}
+            />
+          </div>
+          <div>
+            <Label className="text-xs">Chain</Label>
+            <Select value={form.chain} onValueChange={(v) => setForm((f) => ({ ...f, chain: v as MarketServiceItem["chain"] }))}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="SOL">SOL</SelectItem>
+                <SelectItem value="ETH">ETH</SelectItem>
+                <SelectItem value="BASE">BASE</SelectItem>
+                <SelectItem value="HYPER">HYPER</SelectItem>
+                <SelectItem value="BTC">BTC</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label className="text-xs">Kind</Label>
+            <Select value={form.kind} onValueChange={(v) => setForm((f) => ({ ...f, kind: v as "token" | "perp" }))}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="token">Token Spot</SelectItem>
+                <SelectItem value="perp">Perpetual</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label className="text-xs">Category</Label>
+            <Select value={form.category} onValueChange={(v) => setForm((f) => ({ ...f, category: v as MarketServiceCategory }))}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="Trending">Trending</SelectItem>
+                <SelectItem value="Memes">Memes</SelectItem>
+                <SelectItem value="Majors">Majors</SelectItem>
+                <SelectItem value="AI">AI</SelectItem>
+                <SelectItem value="Perps">Perps</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label className="text-xs">Price (USD)</Label>
+            <Input
+              type="number"
+              step="any"
+              value={form.price}
+              onChange={(e) => setForm((f) => ({ ...f, price: Number(e.target.value) }))}
+            />
+          </div>
+          <div>
+            <Label className="text-xs">Max Leverage (x)</Label>
+            <Input
+              type="number"
+              min={1}
+              max={100}
+              value={form.maxLeverage ?? 1}
+              onChange={(e) => setForm((f) => ({ ...f, maxLeverage: Number(e.target.value) }))}
+            />
+          </div>
+          <div>
+            <Label className="text-xs">Market Cap (USD)</Label>
+            <Input
+              type="number"
+              value={form.mcap}
+              onChange={(e) => setForm((f) => ({ ...f, mcap: Number(e.target.value) }))}
+            />
+          </div>
+          <div>
+            <Label className="text-xs">Liquidity (USD)</Label>
+            <Input
+              type="number"
+              value={form.liquidity}
+              onChange={(e) => setForm((f) => ({ ...f, liquidity: Number(e.target.value) }))}
+            />
+          </div>
+          <div>
+            <Label className="text-xs">24h Volume (USD)</Label>
+            <Input
+              type="number"
+              value={form.vol24h}
+              onChange={(e) => setForm((f) => ({ ...f, vol24h: Number(e.target.value) }))}
+            />
+          </div>
+          <div>
+            <Label className="text-xs">Daily Yield (%)</Label>
+            <Input
+              type="number"
+              step="0.1"
+              value={form.dailyYieldPct}
+              onChange={(e) => setForm((f) => ({ ...f, dailyYieldPct: Number(e.target.value) }))}
+            />
+          </div>
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-2">
+          <div>
+            <Label className="text-xs">Contract / Pair Identifier</Label>
+            <Input
+              placeholder="Optional token mint or contract address"
+              value={form.contractAddress}
+              onChange={(e) => setForm((f) => ({ ...f, contractAddress: e.target.value }))}
+            />
+          </div>
+          <div>
+            <Label className="text-xs">Description</Label>
+            <Input
+              placeholder="Short market overview shown in About panel"
+              value={form.description}
+              onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <label className="flex items-center gap-2 text-xs">
+            <Switch checked={form.active} onCheckedChange={(v) => setForm((f) => ({ ...f, active: v }))} />
+            Live on terminal
+          </label>
+          <Button type="button" size="sm" className="gradient-primary text-primary-foreground" onClick={saveForm}>
+            <Plus className="mr-1 h-4 w-4" />
+            {editingId ? "Save Market Changes" : "Add Market"}
+          </Button>
+        </div>
+      </Card>
+
+      {/* Market Catalog */}
+      <Card className="glass-card p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="font-semibold">Market Catalog ({marketServices.length})</div>
+          <Input
+            className="h-8 max-w-xs"
+            placeholder="Filter markets..."
+            value={catalogSearch}
+            onChange={(e) => setCatalogSearch(e.target.value)}
+          />
+        </div>
+        <div className="space-y-2">
+          {filteredCatalog.map((m) => (
+            <div key={m.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/40 p-3 text-sm">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold">{m.symbol}</span>
+                  <span className="text-xs text-muted-foreground">{m.name}</span>
+                  <Badge variant="outline" className="text-[10px]">{m.chain}</Badge>
+                  <Badge variant="outline" className="text-[10px] uppercase">{m.kind}</Badge>
+                  <Badge variant="outline" className="text-[10px]">{m.category}</Badge>
+                </div>
+                <div className="mt-1 flex flex-wrap gap-3 text-xs tabular-nums text-muted-foreground">
+                  <span>Price: <strong className="text-foreground">${Number(m.price ?? 0) < 0.01 ? Number(m.price ?? 0).toFixed(6) : Number(m.price ?? 0).toFixed(4)}</strong></span>
+                  <span>24h: <strong className={Number(m.pct24h ?? 0) >= 0 ? "text-success" : "text-destructive"}>{Number(m.pct24h ?? 0) >= 0 ? "+" : ""}{Number(m.pct24h ?? 0).toFixed(2)}%</strong></span>
+                  <span>MCap: {fmtUsd(Number(m.mcap ?? 0))}</span>
+                  <span>Vol: {fmtUsd(Number(m.vol24h ?? 0))}</span>
+                  <span>Yield: {Number(m.dailyYieldPct ?? 0)}%/d</span>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="outline" onClick={() => startEdit(m)}>Edit</Button>
+                <Button
+                  size="sm"
+                  variant={m.active ? "default" : "outline"}
+                  onClick={() => upsertMarketService({ ...m, active: !m.active })}
+                >
+                  {m.active ? "Live" : "Off"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="text-destructive"
+                  onClick={() => {
+                    if (!window.confirm(`Delete ${m.symbol} from Mirror Market?`)) return;
+                    deleteMarketService(m.id);
+                    toast.success(`Deleted ${m.symbol}`);
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      {/* Active Member Positions & Controls */}
+      <Card className="glass-card p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="font-semibold">Member Activity &amp; Positions — Mirror Market</div>
+          <span className="text-xs tabular-nums text-muted-foreground">
+            {openPositions.length} open · {marketPositions.length} total
+          </span>
+        </div>
+        {marketPositions.length === 0 ? (
+          <div className="py-6 text-center text-sm text-muted-foreground">
+            No member positions opened on Mirror Market yet.
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {marketPositions.map((p) => {
+              const u = users.find((x) => x.id === p.userId);
+              const pnl = p.currentValue - p.amountUsd;
+              const isBlocked = (u?.disabledServices ?? []).includes("anotherMarket");
+              return (
+                <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/40 p-3 text-sm">
+                  <div className="min-w-0 w-full sm:w-auto sm:min-w-[210px] sm:flex-1">
+                    <div className="flex flex-wrap items-center gap-2 font-medium">
+                      <span>{u?.fullName ?? "Member"}</span>
+                      <span>·</span>
+                      <span>{p.symbol}</span>
+                      <Badge variant="outline" className={p.side === "buy" ? "border-success/40 text-success" : "border-destructive/40 text-destructive"}>
+                        {p.side.toUpperCase()} {p.leverage > 1 ? `${p.leverage}x` : "SPOT"}
+                      </Badge>
+                      {isBlocked && (
+                        <Badge variant="outline" className="border-destructive/40 bg-destructive/10 text-destructive">
+                          Blocked
+                        </Badge>
+                      )}
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      {u?.email ?? p.userId} · {new Date(p.createdAt).toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums">
+                    <span>Capital: <strong>{fmtUsd(p.amountUsd)}</strong></span>
+                    <span>Value: <strong>{fmtUsd(p.currentValue)}</strong></span>
+                    <span className={pnl >= 0 ? "text-success" : "text-destructive"}>
+                      P&amp;L: <strong>{pnl >= 0 ? "+" : ""}{fmtUsd(pnl)}</strong>
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {p.active ? (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2 text-xs"
+                          onClick={() => {
+                            pauseAnotherMarketPosition(p.id, !p.paused);
+                            toast.success(`${p.symbol} ${p.paused ? "resumed" : "paused"}`);
+                          }}
+                        >
+                          {p.paused ? "Resume" : "Pause"}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 border-success/40 px-2 text-xs text-success hover:bg-success/10"
+                          onClick={() => {
+                            adminAdjustAnotherMarketPnl(p.id, 50);
+                            toast.success(`Added +$50 P&L to ${p.symbol}`);
+                          }}
+                        >
+                          +$50
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 border-destructive/40 px-2 text-xs text-destructive hover:bg-destructive/10"
+                          onClick={() => {
+                            adminAdjustAnotherMarketPnl(p.id, -50);
+                            toast.success(`Applied -$50 P&L to ${p.symbol}`);
+                          }}
+                        >
+                          -$50
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 border-destructive/40 px-2 text-xs text-destructive hover:bg-destructive/10"
+                          onClick={() => {
+                            adminCloseAnotherMarketPosition(p.id);
+                            toast.success(`Force-closed ${p.symbol} position`);
+                          }}
+                        >
+                          Close
+                        </Button>
+                      </>
+                    ) : (
+                      <Badge variant="outline" className="text-muted-foreground">Closed</Badge>
+                    )}
+                    {u && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className={`h-7 px-2 text-xs whitespace-nowrap ${
+                          isBlocked
+                            ? "border-success/40 text-success hover:bg-success/10"
+                            : "border-destructive/40 text-destructive hover:bg-destructive/10"
+                        }`}
+                        onClick={() => {
+                          setUserServiceAccess(u.id, "anotherMarket", isBlocked);
+                          toast.success(`Mirror Market ${isBlocked ? "unblocked" : "blocked"} for ${u.fullName}`);
+                        }}
+                      >
+                        {isBlocked ? "Unblock User" : "Block User"}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      {/* Member Access Manager for Mirror Market */}
+      <Card className="glass-card p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="font-semibold">Member Access — Mirror Market</div>
+            <div className="text-xs text-muted-foreground">
+              See which members use Mirror Market and block or restore their access anytime.
+            </div>
+          </div>
+          <Input
+            className="h-8 max-w-xs"
+            placeholder="Search members..."
+            value={memberSearch}
+            onChange={(e) => setMemberSearch(e.target.value)}
+          />
+        </div>
+        <div className="space-y-1.5">
+          {filteredMembers.length === 0 ? (
+            <div className="py-4 text-center text-xs text-muted-foreground">No matching members found.</div>
+          ) : (
+            filteredMembers.map((u) => {
+              const userPositions = marketPositions.filter((p) => p.userId === u.id);
+              const userOpen = userPositions.filter((p) => p.active).length;
+              const isBlocked = (u.disabledServices ?? []).includes("anotherMarket");
+              return (
+                <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/40 px-3 py-2 text-xs">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 font-medium text-sm">
+                      <span>{u.fullName}</span>
+                      {userOpen > 0 && (
+                        <Badge variant="outline" className="border-primary/40 bg-primary/10 px-1.5 py-0 text-[10px] text-primary">
+                          Connected ({userOpen} open)
+                        </Badge>
+                      )}
+                      {isBlocked && (
+                        <Badge variant="outline" className="border-destructive/40 bg-destructive/10 px-1.5 py-0 text-[10px] text-destructive">
+                          Blocked
+                        </Badge>
+                      )}
+                    </div>
+                    <div className="text-muted-foreground">{u.email} · {userPositions.length} total orders</div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className={`h-7 px-2.5 text-xs whitespace-nowrap ${
+                      isBlocked
+                        ? "border-success/40 text-success hover:bg-success/10"
+                        : "border-destructive/40 text-destructive hover:bg-destructive/10"
+                    }`}
+                    onClick={() => {
+                      setUserServiceAccess(u.id, "anotherMarket", isBlocked);
+                      toast.success(`Mirror Market ${isBlocked ? "unblocked" : "blocked"} for ${u.fullName}`);
+                    }}
+                  >
+                    {isBlocked ? "Unblock Mirror Market" : "Block Mirror Market"}
+                  </Button>
+                </div>
+              );
+            })
+          )}
         </div>
       </Card>
     </div>

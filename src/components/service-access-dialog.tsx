@@ -2,10 +2,11 @@ import { useNavigate } from "@tanstack/react-router";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { useStore } from "@/lib/store";
+import { SERVICE_BLOCKED_MESSAGE, useStore } from "@/lib/store";
 import {
   ArrowRight,
   CheckCircle2,
+  Compass,
   Fingerprint,
   LifeBuoy,
   Lock,
@@ -32,9 +33,9 @@ export function ServiceAccessDialog({
   const contactEmail = useStore((s) => s.settings.contactEmail)?.trim() || "support@vietai.dev";
   const contactPhone = useStore((s) => s.settings.contactPhone)?.trim() || "";
 
-  const displayReason =
-    reason?.trim() ||
-    `Your account does not currently have active permission to open or use ${serviceLabel}.`;
+  const customReason = reason?.trim() || "";
+  const hasDistinctCustom =
+    Boolean(customReason) && customReason !== SERVICE_BLOCKED_MESSAGE;
 
   const go = (to: "/support" | "/kyc" | "/dashboard") => {
     onOpenChange(false);
@@ -52,14 +53,14 @@ export function ServiceAccessDialog({
               <ShieldAlert className="h-8 w-8 text-warning" />
             </div>
             <Badge variant="outline" className="mb-2 border-warning/40 bg-warning/10 text-warning">
-              <Lock className="mr-1.5 h-3 w-3" /> Service Access Restricted
+              <Lock className="mr-1.5 h-3 w-3" /> Service Access Blocked
             </Badge>
             <DialogHeader className="space-y-1.5 text-center sm:text-center">
               <DialogTitle className="font-[Space_Grotesk] text-xl font-bold tracking-tight md:text-2xl">
-                {serviceLabel} Unavailable
+                {serviceLabel} Blocked
               </DialogTitle>
-              <DialogDescription className="mx-auto max-w-md text-sm leading-relaxed text-muted-foreground">
-                Access to this investment service is currently disabled for your account.
+              <DialogDescription className="mx-auto max-w-md text-sm font-medium leading-relaxed text-foreground">
+                {SERVICE_BLOCKED_MESSAGE}
               </DialogDescription>
             </DialogHeader>
           </div>
@@ -70,7 +71,14 @@ export function ServiceAccessDialog({
             <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-destructive">
               Administrator Notice
             </div>
-            <p className="text-sm leading-relaxed text-foreground">{displayReason}</p>
+            <p className="text-sm font-medium leading-relaxed text-foreground">
+              {SERVICE_BLOCKED_MESSAGE}
+            </p>
+            {hasDistinctCustom && (
+              <p className="mt-2 border-t border-destructive/20 pt-2 text-xs leading-relaxed text-muted-foreground">
+                Note: {customReason}
+              </p>
+            )}
           </div>
 
           <div className="rounded-xl border border-border/60 bg-muted/25 p-4">
@@ -83,11 +91,11 @@ export function ServiceAccessDialog({
                   1
                 </span>
                 <div>
-                  <div className="font-semibold text-foreground flex items-center gap-1.5">
-                    <Fingerprint className="h-3.5 w-3.5 text-primary" /> Confirm Account &amp; KYC Verification
+                  <div className="flex items-center gap-1.5 font-semibold text-foreground">
+                    <Compass className="h-3.5 w-3.5 text-primary" /> Explore Other Active Services
                   </div>
                   <p className="mt-0.5 text-muted-foreground">
-                    Ensure your identity verification and profile details are complete and up to date.
+                    Return to your dashboard to continue using any other active VIET AI services on your account.
                   </p>
                 </div>
               </div>
@@ -96,11 +104,11 @@ export function ServiceAccessDialog({
                   2
                 </span>
                 <div>
-                  <div className="font-semibold text-foreground flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 font-semibold text-foreground">
                     <Wallet className="h-3.5 w-3.5 text-primary" /> Review Your Existing Balance
                   </div>
                   <p className="mt-0.5 text-muted-foreground">
-                    Your wallet funds and previously settled earnings remain safe in your account dashboard.
+                    Your wallet funds and previously settled earnings remain recorded on your account dashboard.
                   </p>
                 </div>
               </div>
@@ -109,7 +117,7 @@ export function ServiceAccessDialog({
                   3
                 </span>
                 <div>
-                  <div className="font-semibold text-foreground flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 font-semibold text-foreground">
                     <LifeBuoy className="h-3.5 w-3.5 text-primary" /> Contact Support for Activation
                   </div>
                   <p className="mt-0.5 text-muted-foreground">
@@ -132,19 +140,19 @@ export function ServiceAccessDialog({
 
           <div className="grid gap-2.5 sm:grid-cols-2">
             <Button
-              className="gradient-primary h-10 font-semibold text-primary-foreground"
-              onClick={() => go("/support")}
+              className="gradient-primary h-10 whitespace-nowrap font-semibold text-primary-foreground"
+              onClick={() => go("/dashboard")}
             >
-              <LifeBuoy className="mr-1.5 h-4 w-4" /> Contact Support <ArrowRight className="ml-1.5 h-4 w-4" />
+              <Compass className="mr-1.5 h-4 w-4" /> Find Another Service <ArrowRight className="ml-1.5 h-4 w-4" />
             </Button>
-            <Button variant="outline" className="h-10" onClick={() => go("/kyc")}>
-              <Fingerprint className="mr-1.5 h-4 w-4" /> Check KYC Status
+            <Button variant="outline" className="h-10 whitespace-nowrap" onClick={() => go("/support")}>
+              <LifeBuoy className="mr-1.5 h-4 w-4" /> Contact Support
             </Button>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <Button variant="ghost" size="sm" className="text-xs text-muted-foreground" onClick={() => go("/dashboard")}>
-              Back to Dashboard
+            <Button variant="ghost" size="sm" className="text-xs text-muted-foreground" onClick={() => go("/kyc")}>
+              <Fingerprint className="mr-1 h-3.5 w-3.5" /> Check KYC Status
             </Button>
             <Button variant="ghost" size="sm" className="text-xs" onClick={() => onOpenChange(false)}>
               Dismiss
@@ -165,6 +173,10 @@ export function ServiceRestrictedBanner({
   reason?: string;
   onOpenPopup: () => void;
 }) {
+  const customReason = reason?.trim() || "";
+  const hasDistinctCustom =
+    Boolean(customReason) && customReason !== SERVICE_BLOCKED_MESSAGE;
+
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-gradient-to-r from-warning/15 via-destructive/10 to-card px-4 py-3 text-sm">
       <div className="flex items-start gap-3">
@@ -172,13 +184,16 @@ export function ServiceRestrictedBanner({
           <Lock className="h-4 w-4" />
         </div>
         <div>
-          <div className="font-semibold text-foreground">{serviceLabel} Access Disabled</div>
-          <div className="text-xs text-muted-foreground">
-            {reason?.trim() || "This investment service is currently restricted for your account."}
+          <div className="font-semibold text-foreground">{serviceLabel} Blocked</div>
+          <div className="text-xs font-medium text-foreground/90">
+            {SERVICE_BLOCKED_MESSAGE}
           </div>
+          {hasDistinctCustom && (
+            <div className="mt-0.5 text-xs text-muted-foreground">{customReason}</div>
+          )}
         </div>
       </div>
-      <Button size="sm" variant="outline" className="border-warning/40 text-warning hover:bg-warning/10" onClick={onOpenPopup}>
+      <Button size="sm" variant="outline" className="shrink-0 whitespace-nowrap border-warning/40 text-warning hover:bg-warning/10" onClick={onOpenPopup}>
         View Details &amp; Next Steps
       </Button>
     </div>

@@ -7,9 +7,15 @@ import { setSilentImpersonation } from "./session-guard";
 
 export type { ServiceAccessKey };
 
+export const ACCOUNT_RESTRICTED_MESSAGE =
+  "Your account has been Restricted due to certain Activities.";
+export const SERVICE_BLOCKED_MESSAGE =
+  "You have been blocked from using this service, try again later or find another service to use.";
+
 export const ALL_SERVICE_KEYS: { key: ServiceAccessKey; label: string }[] = [
   { key: "aiBots", label: "AI Trading Bots" },
   { key: "copyTrading", label: "Copy Trading" },
+  { key: "anotherMarket", label: "Mirror Market" },
   { key: "mining", label: "Crypto Mining" },
   { key: "goldMining", label: "Gold Mining" },
   { key: "investmentPlans", label: "Investment Plans" },
@@ -24,6 +30,8 @@ export type User = {
   password: string;
   role: "user" | "admin";
   suspended: boolean;
+  restricted?: boolean;
+  restrictedReason?: string;
   verified: boolean;
   twoFA: boolean;
   referralCode: string;
@@ -328,6 +336,78 @@ export type WalletConnection = {
   createdAt: string;
 };
 
+export type MarketServiceCategory = "Trending" | "Memes" | "Majors" | "AI" | "Perps";
+
+export type MarketServiceItem = {
+  id: string;
+  symbol: string;
+  name: string;
+  pair: string;
+  chain: "SOL" | "ETH" | "BASE" | "HYPER" | "BTC";
+  kind: "token" | "perp";
+  category: MarketServiceCategory;
+  price: number;
+  pct5m: number;
+  pct1h: number;
+  pct6h: number;
+  pct24h: number;
+  mcap: number;
+  liquidity: number;
+  vol24h: number;
+  holders: number;
+  buys24h: number;
+  sells24h: number;
+  traders24h: number;
+  contractAddress: string;
+  description: string;
+  dailyYieldPct: number;
+  maxLeverage?: number;
+  active: boolean;
+};
+
+export type AnotherMarketPosition = {
+  id: string;
+  userId: string;
+  marketId: string;
+  symbol: string;
+  kind: "token" | "perp";
+  side: "buy" | "sell";
+  amountUsd: number;
+  entryPrice: number;
+  units: number;
+  leverage: number;
+  currentValue: number;
+  active: boolean;
+  paused?: boolean;
+  createdAt: string;
+  closedAt?: string;
+};
+
+export type AnotherMarketSwap = {
+  id: string;
+  userId: string;
+  handle: string;
+  marketId: string;
+  symbol: string;
+  side: "buy" | "sell";
+  amountUsd: number;
+  price: number;
+  units: number;
+  createdAt: string;
+};
+
+export type AnotherMarketThesis = {
+  id: string;
+  userId: string;
+  handle: string;
+  marketId: string;
+  symbol: string;
+  stance: "bullish" | "bearish";
+  body: string;
+  likes: number;
+  createdAt: string;
+};
+
 export type DepositAddress = { id: string; coin: string; network: string; label?: string; address: string; active: boolean };
 export type PaymentMethod = { id: string; name: string; coin: string; network: string; instructions?: string; minDeposit: number; active: boolean };
 /** Active payment methods that have at least one active address in the deposit pool. */
@@ -608,6 +688,10 @@ type AppState = {
   sentEmails: SentEmail[];
   investmentPlans: InvestmentPlan[];
   investments: Investment[];
+  marketServices: MarketServiceItem[];
+  marketPositions: AnotherMarketPosition[];
+  marketSwaps: AnotherMarketSwap[];
+  marketTheses: AnotherMarketThesis[];
   settings: {
     transferFeePct: number;
     transferFeeFlat: number;
@@ -675,6 +759,12 @@ type AppState = {
     adminNotifications?: AdminNotificationSettings | null;
     memberNotifications?: { id: string; userId: string | null; title: string; body: string; createdAt: string }[];
     serviceMinDays?: Partial<Record<ServiceAccessKey, number>>;
+    anotherMarketCatalog?: MarketServiceItem[] | null;
+    anotherMarketActivity?: {
+      positions?: AnotherMarketPosition[];
+      swaps?: AnotherMarketSwap[];
+      theses?: AnotherMarketThesis[];
+    } | null;
   }) => void;
 
   ensureWallet: (userId: string) => Wallet;
@@ -711,6 +801,7 @@ type AppState = {
   }) => { ok: boolean; error?: string; created?: number; total?: number };
 
   setSuspended: (userId: string, s: boolean) => void;
+  setRestricted: (userId: string, r: boolean, reason?: string) => void;
   setVerified: (userId: string, v: boolean) => void;
 
   upsertBot: (bot: Bot) => void;
@@ -719,6 +810,17 @@ type AppState = {
   deleteSignal: (id: string) => void;
   upsertTrader: (t: Trader) => void;
   deleteTrader: (id: string) => void;
+
+  upsertMarketService: (item: MarketServiceItem) => void;
+  deleteMarketService: (id: string) => void;
+  generateMarketServices: (n: number) => number;
+  tradeAnotherMarket: (marketId: string, side: "buy" | "sell", amountUsd: number, leverage?: number) => { ok: boolean; error?: string; positionId?: string };
+  closeAnotherMarketPosition: (posId: string) => { ok: boolean; error?: string; returned: number; pnl: number };
+  pauseAnotherMarketPosition: (posId: string, paused: boolean) => void;
+  adminAdjustAnotherMarketPnl: (posId: string, delta: number) => void;
+  adminCloseAnotherMarketPosition: (posId: string) => void;
+  postAnotherMarketThesis: (marketId: string, stance: "bullish" | "bearish", body: string) => { ok: boolean; error?: string };
+  likeAnotherMarketThesis: (thesisId: string) => void;
 
   sendNotification: (userId: string | string[] | null, title: string, body: string) => void;
   markNotifRead: (id: string) => void;
@@ -973,6 +1075,141 @@ const extraMiningPlans: MiningPlan[] = [
   { id: "g8", name: "Reef Hard-Rock Mill", coin: "XAU", hashrate: "6 kg/mo", pricePerUnit: 5000, dailyRoi: 2.6, durationDays: 150, active: true, kind: "gold", equipment: "Hard-Rock Ball Mill", users: 1958 },
 ];
 
+const seedMarketServices: MarketServiceItem[] = [
+  { id: "am-btc", symbol: "BTC", name: "Bitcoin", pair: "BTC/USDT", chain: "BTC", kind: "token", category: "Majors", price: 89420.5, pct5m: 0.34, pct1h: 1.85, pct6h: 3.12, pct24h: 4.86, mcap: 1765000000000, liquidity: 428000000, vol24h: 31200000000, holders: 54200000, buys24h: 148200, sells24h: 112400, traders24h: 91400, contractAddress: "0xbtc...9420", description: "Flagship spot Bitcoin liquidity pool routed across deep VIET AI institutional books.", dailyYieldPct: 1.4, active: true },
+  { id: "am-sol", symbol: "SOL", name: "Solana", pair: "SOL/USDC", chain: "SOL", kind: "token", category: "Trending", price: 148.62, pct5m: 0.92, pct1h: 4.18, pct6h: 7.45, pct24h: 11.34, mcap: 71800000000, liquidity: 94200000, vol24h: 6840000000, holders: 12400000, buys24h: 98400, sells24h: 64100, traders24h: 58300, contractAddress: "So111...1112", description: "High-throughput Layer-1 ecosystem spot execution with tight spread depth.", dailyYieldPct: 1.8, active: true },
+  { id: "am-hype", symbol: "HYPE", name: "HyperLiquid", pair: "HYPE/USDC", chain: "HYPER", kind: "token", category: "Trending", price: 24.18, pct5m: 1.45, pct1h: 6.72, pct6h: 14.2, pct24h: 22.84, mcap: 8080000000, liquidity: 41600000, vol24h: 918000000, holders: 418900, buys24h: 52300, sells24h: 29800, traders24h: 34200, contractAddress: "0xhype...2418", description: "On-chain orderbook native token with surge momentum from perp fee buybacks.", dailyYieldPct: 2.3, active: true },
+  { id: "am-pepe", symbol: "PEPE", name: "Pepe", pair: "PEPE/USDC", chain: "ETH", kind: "token", category: "Memes", price: 0.0000184, pct5m: -0.62, pct1h: 3.15, pct6h: 9.8, pct24h: 18.4, mcap: 7740000000, liquidity: 52100000, vol24h: 1840000000, holders: 392400, buys24h: 67900, sells24h: 41200, traders24h: 42100, contractAddress: "0x6982...1933", description: "Top ETH meme liquidity benchmark with heavy retail & quant desk flow.", dailyYieldPct: 2.6, active: true },
+  { id: "am-wif", symbol: "WIF", name: "dogwifhat", pair: "WIF/SOL", chain: "SOL", kind: "token", category: "Memes", price: 2.41, pct5m: 0.88, pct1h: 5.4, pct6h: -2.15, pct24h: 9.75, mcap: 2410000000, liquidity: 28900000, vol24h: 615000000, holders: 214500, buys24h: 41200, sells24h: 31800, traders24h: 26700, contractAddress: "EKpQ...WIF8", description: "Solana high-beta cultural token capturing ecosystem velocity rotations.", dailyYieldPct: 2.4, active: true },
+  { id: "am-tao", symbol: "TAO", name: "Bittensor", pair: "TAO/USDT", chain: "ETH", kind: "token", category: "AI", price: 486.4, pct5m: 0.55, pct1h: 2.9, pct6h: 8.3, pct24h: 14.62, mcap: 3820000000, liquidity: 37400000, vol24h: 428000000, holders: 184300, buys24h: 29400, sells24h: 16800, traders24h: 19200, contractAddress: "0xtao...4864", description: "Decentralized AI compute & subnet incentive network tracked by institutional funds.", dailyYieldPct: 2.0, active: true },
+  { id: "am-virtual", symbol: "VIRTUAL", name: "Virtuals Protocol", pair: "VIRTUAL/USDC", chain: "BASE", kind: "token", category: "AI", price: 3.18, pct5m: 1.72, pct1h: 7.45, pct6h: 18.6, pct24h: 31.2, mcap: 2060000000, liquidity: 24500000, vol24h: 512000000, holders: 248100, buys24h: 48100, sells24h: 24900, traders24h: 31050, contractAddress: "0xvirt...3180", description: "Autonomous AI agent launchpad on Base leading AI-agent capital inflows.", dailyYieldPct: 2.7, active: true },
+  { id: "am-eth", symbol: "ETH", name: "Ethereum", pair: "ETH/USDT", chain: "ETH", kind: "token", category: "Majors", price: 3284.75, pct5m: 0.18, pct1h: 0.95, pct6h: 2.1, pct24h: 3.45, mcap: 395000000000, liquidity: 310000000, vol24h: 18400000000, holders: 132000000, buys24h: 112000, sells24h: 98400, traders24h: 76300, contractAddress: "0xC02a...6Cc2", description: "Settlement layer spot pair with deep ETF arbitrage and staking yield demand.", dailyYieldPct: 1.3, active: true },
+  { id: "am-btc-perp", symbol: "BTC-PERP", name: "Bitcoin Perpetual", pair: "BTC-PERP", chain: "HYPER", kind: "perp", category: "Perps", price: 89485.0, pct5m: 0.41, pct1h: 2.04, pct6h: 3.65, pct24h: 5.18, mcap: 1765000000000, liquidity: 520000000, vol24h: 44100000000, holders: 894000, buys24h: 194000, sells24h: 158000, traders24h: 108400, contractAddress: "PERP-BTC-USD", description: "Perpetual futures contract on BTC with up to 50x leverage and tight funding.", dailyYieldPct: 2.1, maxLeverage: 50, active: true },
+  { id: "am-sol-perp", symbol: "SOL-PERP", name: "Solana Perpetual", pair: "SOL-PERP", chain: "HYPER", kind: "perp", category: "Perps", price: 148.95, pct5m: 1.05, pct1h: 4.5, pct6h: 8.1, pct24h: 12.15, mcap: 71800000000, liquidity: 138000000, vol24h: 8920000000, holders: 312000, buys24h: 116000, sells24h: 82400, traders24h: 64200, contractAddress: "PERP-SOL-USD", description: "High-liquidity SOL perpetual contract supporting directional & hedge desks.", dailyYieldPct: 2.4, maxLeverage: 25, active: true },
+  { id: "am-nvda-perp", symbol: "NVDA-PERP", name: "NVIDIA Perpetual", pair: "NVDA-PERP", chain: "HYPER", kind: "perp", category: "Perps", price: 138.4, pct5m: 0.29, pct1h: 1.42, pct6h: 4.05, pct24h: 6.72, mcap: 3390000000000, liquidity: 185000000, vol24h: 3420000000, holders: 215000, buys24h: 62100, sells24h: 44800, traders24h: 38900, contractAddress: "PERP-NVDA-USD", description: "24/7 synthetic equity perpetual tracking AI semiconductor bellwether flow.", dailyYieldPct: 1.9, maxLeverage: 20, active: true },
+];
+
+const seedMarketSwaps: AnotherMarketSwap[] = [
+  { id: "sw1", userId: "seed-1", handle: "quant_desk_01", marketId: "am-sol", symbol: "SOL", side: "buy", amountUsd: 14500, price: 148.62, units: 97.56, createdAt: new Date(Date.now() - 42_000).toISOString() },
+  { id: "sw2", userId: "seed-2", handle: "alpha_vault", marketId: "am-hype", symbol: "HYPE", side: "buy", amountUsd: 8200, price: 24.18, units: 339.12, createdAt: new Date(Date.now() - 125_000).toISOString() },
+  { id: "sw3", userId: "seed-3", handle: "meridian_mm", marketId: "am-btc", symbol: "BTC", side: "sell", amountUsd: 26400, price: 89420.5, units: 0.2952, createdAt: new Date(Date.now() - 240_000).toISOString() },
+  { id: "sw4", userId: "seed-4", handle: "base_runner", marketId: "am-virtual", symbol: "VIRTUAL", side: "buy", amountUsd: 5400, price: 3.18, units: 1698.11, createdAt: new Date(Date.now() - 410_000).toISOString() },
+  { id: "sw5", userId: "seed-5", handle: "perp_flow", marketId: "am-btc-perp", symbol: "BTC-PERP", side: "buy", amountUsd: 32000, price: 89485.0, units: 0.3576, createdAt: new Date(Date.now() - 590_000).toISOString() },
+];
+
+const seedMarketTheses: AnotherMarketThesis[] = [
+  { id: "th1", userId: "seed-1", handle: "quant_desk_01", marketId: "am-sol", symbol: "SOL", stance: "bullish", body: "SOL dex volume outpaced ETH mainnet for 4 consecutive sessions while funding stayed neutral — accumulating dips above $142.", likes: 38, createdAt: new Date(Date.now() - 1_800_000).toISOString() },
+  { id: "th2", userId: "seed-2", handle: "alpha_vault", marketId: "am-hype", symbol: "HYPE", stance: "bullish", body: "Fee-driven assistance fund buybacks keep absorbing spot supply every hour. Momentum breakout above $23.50 holds cleanly.", likes: 29, createdAt: new Date(Date.now() - 3_600_000).toISOString() },
+  { id: "th3", userId: "seed-4", handle: "base_runner", marketId: "am-virtual", symbol: "VIRTUAL", stance: "bullish", body: "Agent liquidity pairing on Base creates structural sink on VIRTUAL. Watching $3.40 resistance flip.", likes: 21, createdAt: new Date(Date.now() - 5_400_000).toISOString() },
+  { id: "th4", userId: "seed-5", handle: "perp_flow", marketId: "am-btc", symbol: "BTC", stance: "bullish", body: "Spot ETF net inflows remain positive while perpetual open interest reset 12% lower. Clean setup for higher highs.", likes: 44, createdAt: new Date(Date.now() - 7_200_000).toISOString() },
+];
+
+const finiteOr = (v: unknown, fallback: number): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+};
+
+function sanitizeMarketServices(raw: unknown): MarketServiceItem[] {
+  if (!Array.isArray(raw)) return seedMarketServices;
+  const cleaned = raw
+    .filter((item): item is Record<string, unknown> => !!item && typeof item === "object")
+    .map((m, idx): MarketServiceItem => {
+      const symbol = String(m.symbol ?? `MKT${idx + 1}`).trim().toUpperCase() || `MKT${idx + 1}`;
+      const kind: "token" | "perp" = m.kind === "perp" ? "perp" : "token";
+      const validChains = new Set(["SOL", "ETH", "BASE", "HYPER", "BTC"]);
+      const chain = (validChains.has(String(m.chain)) ? String(m.chain) : kind === "perp" ? "HYPER" : "ETH") as MarketServiceItem["chain"];
+      const validCats = new Set(["Trending", "Memes", "Majors", "AI", "Perps"]);
+      const category = (validCats.has(String(m.category)) ? String(m.category) : kind === "perp" ? "Perps" : "Trending") as MarketServiceCategory;
+      return {
+        id: String(m.id ?? `am-${symbol.toLowerCase()}-${idx}`),
+        symbol,
+        name: String(m.name ?? symbol),
+        pair: String(m.pair ?? (kind === "perp" ? symbol : `${symbol}/USDC`)),
+        chain,
+        kind,
+        category,
+        price: Math.max(1e-8, finiteOr(m.price, 1)),
+        pct5m: finiteOr(m.pct5m, 0),
+        pct1h: finiteOr(m.pct1h, 0),
+        pct6h: finiteOr(m.pct6h, 0),
+        pct24h: finiteOr(m.pct24h, 0),
+        mcap: Math.max(0, finiteOr(m.mcap, 10_000_000)),
+        liquidity: Math.max(0, finiteOr(m.liquidity, 1_000_000)),
+        vol24h: Math.max(0, finiteOr(m.vol24h, 2_500_000)),
+        holders: Math.max(0, Math.round(finiteOr(m.holders, 15_000))),
+        buys24h: Math.max(0, Math.round(finiteOr(m.buys24h, 4_200))),
+        sells24h: Math.max(0, Math.round(finiteOr(m.sells24h, 3_100))),
+        traders24h: Math.max(0, Math.round(finiteOr(m.traders24h, 2_400))),
+        contractAddress: String(m.contractAddress ?? `0x${symbol.toLowerCase().slice(0, 4)}...viet`),
+        description: String(m.description ?? `Curated ${category} liquidity market on VIET AI Mirror Market.`),
+        dailyYieldPct: finiteOr(m.dailyYieldPct, 1.5),
+        maxLeverage: kind === "perp" ? Math.max(1, finiteOr(m.maxLeverage, 25)) : m.maxLeverage ? Math.max(1, finiteOr(m.maxLeverage, 1)) : undefined,
+        active: m.active !== false,
+      };
+    });
+  return cleaned.length > 0 ? cleaned : seedMarketServices;
+}
+
+function sanitizeMarketPositions(raw: unknown): AnotherMarketPosition[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((p): p is Record<string, unknown> => !!p && typeof p === "object" && typeof p.id === "string" && typeof p.userId === "string")
+    .map((p) => ({
+      id: String(p.id),
+      userId: String(p.userId),
+      marketId: String(p.marketId ?? ""),
+      symbol: String(p.symbol ?? "BTC"),
+      kind: p.kind === "perp" ? "perp" : "token",
+      side: p.side === "sell" ? "sell" : "buy",
+      amountUsd: Math.max(0, finiteOr(p.amountUsd, 0)),
+      entryPrice: Math.max(1e-8, finiteOr(p.entryPrice, 1)),
+      units: Math.max(0, finiteOr(p.units, 0)),
+      leverage: Math.max(1, finiteOr(p.leverage, 1)),
+      currentValue: Math.max(0, finiteOr(p.currentValue, finiteOr(p.amountUsd, 0))),
+      active: p.active !== false,
+      paused: Boolean(p.paused),
+      createdAt: typeof p.createdAt === "string" && p.createdAt ? p.createdAt : new Date().toISOString(),
+      ...(typeof p.closedAt === "string" ? { closedAt: p.closedAt } : {}),
+    }));
+}
+
+function sanitizeMarketSwaps(raw: unknown): AnotherMarketSwap[] {
+  if (!Array.isArray(raw)) return seedMarketSwaps;
+  const cleaned = raw
+    .filter((sw): sw is Record<string, unknown> => !!sw && typeof sw === "object" && typeof sw.id === "string")
+    .map((sw) => ({
+      id: String(sw.id),
+      userId: String(sw.userId ?? "seed"),
+      handle: String(sw.handle ?? "trader"),
+      marketId: String(sw.marketId ?? "am-btc"),
+      symbol: String(sw.symbol ?? "BTC"),
+      side: (sw.side === "sell" ? "sell" : "buy") as "buy" | "sell",
+      amountUsd: Math.max(0, finiteOr(sw.amountUsd, 0)),
+      price: Math.max(1e-8, finiteOr(sw.price, 1)),
+      units: Math.max(0, finiteOr(sw.units, 0)),
+      createdAt: typeof sw.createdAt === "string" && sw.createdAt ? sw.createdAt : new Date().toISOString(),
+    }));
+  return cleaned.length > 0 ? cleaned : seedMarketSwaps;
+}
+
+function sanitizeMarketTheses(raw: unknown): AnotherMarketThesis[] {
+  if (!Array.isArray(raw)) return seedMarketTheses;
+  const cleaned = raw
+    .filter((th): th is Record<string, unknown> => !!th && typeof th === "object" && typeof th.id === "string")
+    .map((th) => ({
+      id: String(th.id),
+      userId: String(th.userId ?? "seed"),
+      handle: String(th.handle ?? "trader"),
+      marketId: String(th.marketId ?? "am-btc"),
+      symbol: String(th.symbol ?? "BTC"),
+      stance: (th.stance === "bearish" ? "bearish" : "bullish") as "bullish" | "bearish",
+      body: String(th.body ?? ""),
+      likes: Math.max(0, Math.round(finiteOr(th.likes, 0))),
+      createdAt: typeof th.createdAt === "string" && th.createdAt ? th.createdAt : new Date().toISOString(),
+    }));
+  return cleaned.length > 0 ? cleaned : seedMarketTheses;
+}
+
 const posFirst = ["Absolutely", "Genuinely", "Honestly", "Consistently", "Really"];
 const posBodies = [
   "the withdrawals hit my wallet in under an hour and the AI bots have been profitable every single week.",
@@ -1103,6 +1340,10 @@ export const useStore = create<AppState>()(
       miningContracts: [],
       investmentPlans: seedInvestmentPlans,
       investments: [],
+      marketServices: seedMarketServices,
+      marketPositions: [],
+      marketSwaps: seedMarketSwaps,
+      marketTheses: seedMarketTheses,
       supportMessages: [],
       sentEmails: [],
       settings: {
@@ -1243,6 +1484,22 @@ export const useStore = create<AppState>()(
           cryptoWallets,
           cryptoTxs: mergedCryptoTxs,
           kyc,
+          ...(Array.isArray(payload.anotherMarketCatalog) && payload.anotherMarketCatalog.length > 0
+            ? { marketServices: sanitizeMarketServices(payload.anotherMarketCatalog) }
+            : {}),
+          ...(payload.anotherMarketActivity
+            ? {
+                marketPositions: Array.isArray(payload.anotherMarketActivity.positions)
+                  ? sanitizeMarketPositions(payload.anotherMarketActivity.positions)
+                  : sanitizeMarketPositions(s.marketPositions),
+                marketSwaps: Array.isArray(payload.anotherMarketActivity.swaps) && payload.anotherMarketActivity.swaps.length > 0
+                  ? sanitizeMarketSwaps(payload.anotherMarketActivity.swaps)
+                  : sanitizeMarketSwaps(s.marketSwaps),
+                marketTheses: Array.isArray(payload.anotherMarketActivity.theses) && payload.anotherMarketActivity.theses.length > 0
+                  ? sanitizeMarketTheses(payload.anotherMarketActivity.theses)
+                  : sanitizeMarketTheses(s.marketTheses),
+              }
+            : {}),
           ...(incomingNotifs.length ? { notifications: [...incomingNotifs, ...s.notifications] } : {}),
           ...(conns
             ? { walletConnections: [...conns, ...s.walletConnections.filter((c) => !conns.some((x) => x.id === c.id))] }
@@ -1313,6 +1570,8 @@ export const useStore = create<AppState>()(
       placeTrade: (asset, side, amount, leverage, expirySec = 60, rule) => {
         const s = get();
         const uid2 = s.currentUserId; if (!uid2) return { ok: false, error: "Not signed in" };
+        const owner = s.users.find((u) => u.id === uid2);
+        if (owner?.restricted) return { ok: false, error: owner.restrictedReason?.trim() || ACCOUNT_RESTRICTED_MESSAGE };
         const w = s.wallets[uid2]; if (!w || w.balance < amount) return { ok: false, error: "Insufficient balance" };
         set({
           wallets: { ...s.wallets, [uid2]: { ...w, balance: w.balance - amount } },
@@ -1338,6 +1597,8 @@ export const useStore = create<AppState>()(
       activateBot: (botId, invest) => {
         const s = get();
         const uid2 = s.currentUserId; if (!uid2) return { ok: false, error: "Not signed in" };
+        const owner = s.users.find((u) => u.id === uid2);
+        if (owner?.restricted) return { ok: false, error: owner.restrictedReason?.trim() || ACCOUNT_RESTRICTED_MESSAGE };
         const access = get().canAccessService("aiBots", uid2);
         if (!access.allowed) return { ok: false, error: access.reason };
         const bot = s.bots.find((b) => b.id === botId); if (!bot) return { ok: false, error: "Bot not found" };
@@ -1381,6 +1642,8 @@ export const useStore = create<AppState>()(
       subscribeSignal: (signalId) => {
         const s = get();
         const uid2 = s.currentUserId; if (!uid2) return { ok: false, error: "Not signed in" };
+        const owner = s.users.find((u) => u.id === uid2);
+        if (owner?.restricted) return { ok: false, error: owner.restrictedReason?.trim() || ACCOUNT_RESTRICTED_MESSAGE };
         const access = get().canAccessService("signals", uid2);
         if (!access.allowed) return { ok: false, error: access.reason };
         const sig = s.signals.find((x) => x.id === signalId); if (!sig) return { ok: false, error: "Signal not found" };
@@ -1396,6 +1659,8 @@ export const useStore = create<AppState>()(
       startCopy: (traderId, invest) => {
         const s = get();
         const uid2 = s.currentUserId; if (!uid2) return { ok: false, error: "Not signed in" };
+        const owner = s.users.find((u) => u.id === uid2);
+        if (owner?.restricted) return { ok: false, error: owner.restrictedReason?.trim() || ACCOUNT_RESTRICTED_MESSAGE };
         const access = get().canAccessService("copyTrading", uid2);
         if (!access.allowed) return { ok: false, error: access.reason };
         const w = s.wallets[uid2]; if (!w || w.balance < invest) return { ok: false, error: "Insufficient balance" };
@@ -1473,6 +1738,7 @@ export const useStore = create<AppState>()(
         const s = get(); const uid2 = s.currentUserId; if (!uid2) return { ok: false, error: "Not signed in" };
         if (clientKey && s.transactions.some(t => t.userId === uid2 && t.clientKey === clientKey)) return { ok: true };
         const owner = s.users.find(u => u.id === uid2);
+        if (owner?.restricted) return { ok: false, error: owner.restrictedReason?.trim() || ACCOUNT_RESTRICTED_MESSAGE };
         if (owner?.withdrawalsEnabled === false) return { ok: false, error: owner.withdrawalReason || "Withdrawal currently unavailable" };
         if (!(amount > 0)) return { ok: false, error: "Enter a valid amount" };
         const w = s.wallets[uid2]; if (!w || w.balance < amount) return { ok: false, error: "Insufficient balance" };
@@ -1617,6 +1883,18 @@ export const useStore = create<AppState>()(
         cloudMirror.setUserFlags?.(userId, { suspended: sus });
         set({ users: get().users.map((u) => u.id === userId ? { ...u, suspended: sus } : u) });
       },
+      setRestricted: (userId, restricted, reason) => {
+        if (restricted && userId === get().currentUserId) return;
+        const cleanReason = reason?.trim();
+        cloudMirror.setUserFlags?.(userId, { restricted, ...(cleanReason !== undefined ? { restrictedReason: cleanReason } : {}) });
+        set({
+          users: get().users.map((u) =>
+            u.id === userId
+              ? { ...u, restricted, ...(cleanReason !== undefined ? { restrictedReason: cleanReason } : {}) }
+              : u,
+          ),
+        });
+      },
       setVerified: (userId, v) => {
         cloudMirror.setUserFlags?.(userId, { verified: v });
         const s = get();
@@ -1663,6 +1941,8 @@ export const useStore = create<AppState>()(
       startMining: (planId, units) => {
         const s = get();
         const uid2 = s.currentUserId; if (!uid2) return { ok: false, error: "Not signed in" };
+        const owner = s.users.find((u) => u.id === uid2);
+        if (owner?.restricted) return { ok: false, error: owner.restrictedReason?.trim() || ACCOUNT_RESTRICTED_MESSAGE };
         const plan = s.miningPlans.find((p) => p.id === planId); if (!plan) return { ok: false, error: "Plan not found" };
         const svcKey: ServiceAccessKey = plan.kind === "gold" ? "goldMining" : "mining";
         const access = get().canAccessService(svcKey, uid2);
@@ -1721,6 +2001,8 @@ export const useStore = create<AppState>()(
       invest: (planId, amount) => {
         const s = get();
         const uid2 = s.currentUserId; if (!uid2) return { ok: false, error: "Not signed in" };
+        const owner = s.users.find((u) => u.id === uid2);
+        if (owner?.restricted) return { ok: false, error: owner.restrictedReason?.trim() || ACCOUNT_RESTRICTED_MESSAGE };
         const access = get().canAccessService("investmentPlans", uid2);
         if (!access.allowed) return { ok: false, error: access.reason };
         const plan = s.investmentPlans.find((p) => p.id === planId); if (!plan) return { ok: false, error: "Plan not found" };
@@ -1799,6 +2081,8 @@ export const useStore = create<AppState>()(
       transferFunds: (email, amount) => {
         const s = get();
         const from = s.currentUserId; if (!from) return { ok: false, error: "Not signed in" };
+        const sender = s.users.find((u) => u.id === from);
+        if (sender?.restricted) return { ok: false, error: sender.restrictedReason?.trim() || ACCOUNT_RESTRICTED_MESSAGE };
         if (!(amount > 0)) return { ok: false, error: "Enter an amount greater than zero" };
         const target = s.users.find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
         if (!target) return { ok: false, error: "No account found with that email" };
@@ -2151,6 +2435,8 @@ export const useStore = create<AppState>()(
       cryptoWithdrawRequest: (coin, amount, address) => {
         const s = get();
         const uid2 = s.currentUserId; if (!uid2) return { ok: false, error: "Not signed in" };
+        const ownerUser = s.users.find((u) => u.id === uid2);
+        if (ownerUser?.restricted) return { ok: false, error: ownerUser.restrictedReason?.trim() || ACCOUNT_RESTRICTED_MESSAGE };
         const rate = cryptoRate(coin); if (!rate) return { ok: false, error: "Live price unavailable. Please try again shortly." };
         if (!(amount > 0)) return { ok: false, error: "Enter a valid amount" };
         if (!address.trim()) return { ok: false, error: "Destination address is required" };
@@ -2183,6 +2469,8 @@ export const useStore = create<AppState>()(
       swapCrypto: (from, to, amount) => {
         const s = get();
         const uid2 = s.currentUserId; if (!uid2) return { ok: false, error: "Not signed in" };
+        const ownerUser = s.users.find((u) => u.id === uid2);
+        if (ownerUser?.restricted) return { ok: false, error: ownerUser.restrictedReason?.trim() || ACCOUNT_RESTRICTED_MESSAGE };
         if (from === to) return { ok: false, error: "Choose two different coins" };
         if (!(amount > 0)) return { ok: false, error: "Enter a valid amount" };
         const fromRate = cryptoRate(from);
@@ -2393,6 +2681,7 @@ export const useStore = create<AppState>()(
         const s = get();
         const uid2 = s.currentUserId; if (!uid2) return { ok: false, error: "Not signed in" };
         const owner = s.users.find(u => u.id === uid2);
+        if (owner?.restricted) return { ok: false, error: owner.restrictedReason?.trim() || ACCOUNT_RESTRICTED_MESSAGE };
         if (owner?.cashoutEnabled === false) return { ok: false, error: owner.cashoutReason || "Cashout unavailable" };
         const w = s.wallets[uid2] ?? emptyWallet();
         const available = computeWalletStats(s, uid2, w).totalProfit;
@@ -2584,10 +2873,258 @@ export const useStore = create<AppState>()(
         if (disabled.includes(service)) {
           return {
             allowed: false,
-            reason: u.serviceBlockedReason?.trim() || "Access to this investment service is currently disabled on your account by an administrator.",
+            reason: u.serviceBlockedReason?.trim() || SERVICE_BLOCKED_MESSAGE,
           };
         }
         return { allowed: true, reason: "" };
+      },
+      upsertMarketService: (item) => {
+        const s = get();
+        const exists = s.marketServices.some((m) => m.id === item.id);
+        const next = exists
+          ? s.marketServices.map((m) => (m.id === item.id ? item : m))
+          : [item, ...s.marketServices];
+        set({ marketServices: next });
+        cloudMirror.saveAnotherMarketCatalog?.(next);
+      },
+      deleteMarketService: (id) => {
+        const next = get().marketServices.filter((m) => m.id !== id);
+        set({ marketServices: next });
+        cloudMirror.saveAnotherMarketCatalog?.(next);
+      },
+      generateMarketServices: (n) => {
+        const s = get();
+        const count = Math.max(1, Math.min(25, Math.floor(n)));
+        const existingSymbols = new Set(s.marketServices.map((m) => m.symbol.toUpperCase()));
+        const prefixes = ["APEX", "VORTEX", "PULSE", "AERO", "DRIFT", "NOVA", "KINETIC", "NEXUS", "SPECTRA", "ORBIT", "PRISM", "SOLAR", "QUANT", "STRATA"];
+        const chains: MarketServiceItem["chain"][] = ["SOL", "ETH", "BASE", "HYPER", "BTC"];
+        const cats: MarketServiceCategory[] = ["Trending", "Memes", "Majors", "AI", "Perps"];
+        const added: MarketServiceItem[] = [];
+        for (let i = 0; i < count; i++) {
+          let sym = `${pick(prefixes)}${Math.floor(10 + Math.random() * 89)}`;
+          while (existingSymbols.has(sym)) sym = `${pick(prefixes)}${Math.floor(100 + Math.random() * 899)}`;
+          existingSymbols.add(sym);
+          const category = pick(cats);
+          const kind: "token" | "perp" = category === "Perps" ? "perp" : "token";
+          const displaySym = kind === "perp" ? `${sym}-PERP` : sym;
+          const chain = kind === "perp" ? "HYPER" : pick(chains);
+          const price = Number((0.25 + Math.random() * 340).toFixed(4));
+          const mcap = Math.round(80_000_000 + Math.random() * 2_400_000_000);
+          added.push({
+            id: `am-${uid()}`,
+            symbol: displaySym,
+            name: `${sym.charAt(0) + sym.slice(1).toLowerCase()} ${kind === "perp" ? "Perpetual" : "Protocol"}`,
+            pair: kind === "perp" ? displaySym : `${sym}/USDC`,
+            chain,
+            kind,
+            category,
+            price,
+            pct5m: Number(((Math.random() - 0.35) * 3.5).toFixed(2)),
+            pct1h: Number(((Math.random() - 0.35) * 9).toFixed(2)),
+            pct6h: Number(((Math.random() - 0.35) * 18).toFixed(2)),
+            pct24h: Number(((Math.random() - 0.3) * 32).toFixed(2)),
+            mcap,
+            liquidity: Math.round(mcap * 0.045),
+            vol24h: Math.round(mcap * 0.24),
+            holders: Math.round(12_000 + Math.random() * 320_000),
+            buys24h: Math.round(6_000 + Math.random() * 48_000),
+            sells24h: Math.round(4_000 + Math.random() * 36_000),
+            traders24h: Math.round(3_500 + Math.random() * 29_000),
+            contractAddress: `0x${uid().slice(0, 4)}...${uid().slice(0, 4)}`,
+            description: `Curated ${category} liquidity market on VIET AI Mirror Market.`,
+            dailyYieldPct: Number((1.2 + Math.random() * 1.8).toFixed(2)),
+            ...(kind === "perp" ? { maxLeverage: pick([10, 20, 25, 50]) } : {}),
+            active: true,
+          });
+        }
+        const next = [...added, ...s.marketServices];
+        set({ marketServices: next });
+        cloudMirror.saveAnotherMarketCatalog?.(next);
+        return added.length;
+      },
+      tradeAnotherMarket: (marketId, side, amountUsd, leverage = 1) => {
+        const s = get();
+        const uid2 = s.currentUserId; if (!uid2) return { ok: false, error: "Not signed in" };
+        const owner = s.users.find((u) => u.id === uid2);
+        if (owner?.restricted) return { ok: false, error: owner.restrictedReason?.trim() || ACCOUNT_RESTRICTED_MESSAGE };
+        const access = get().canAccessService("anotherMarket", uid2);
+        if (!access.allowed) return { ok: false, error: access.reason };
+        const market = s.marketServices.find((m) => m.id === marketId && m.active);
+        if (!market) return { ok: false, error: "Market not found or inactive" };
+        if (!(amountUsd > 0)) return { ok: false, error: "Enter a valid amount" };
+        const w = s.wallets[uid2];
+        if (!w || w.balance < amountUsd) return { ok: false, error: "Insufficient balance" };
+        const lev = market.kind === "perp" ? Math.max(1, Math.min(market.maxLeverage ?? 25, Math.round(leverage))) : 1;
+        const units = (amountUsd * lev) / Math.max(1e-9, market.price);
+        const posId = uid();
+        const stamp = now();
+        const handle = owner?.fullName ? owner.fullName.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 16) : "trader";
+        const newPos: AnotherMarketPosition = {
+          id: posId,
+          userId: uid2,
+          marketId: market.id,
+          symbol: market.symbol,
+          kind: market.kind,
+          side,
+          amountUsd,
+          entryPrice: market.price,
+          units,
+          leverage: lev,
+          currentValue: amountUsd,
+          active: true,
+          createdAt: stamp,
+        };
+        const newSwap: AnotherMarketSwap = {
+          id: uid(),
+          userId: uid2,
+          handle,
+          marketId: market.id,
+          symbol: market.symbol,
+          side,
+          amountUsd,
+          price: market.price,
+          units,
+          createdAt: stamp,
+        };
+        const nextPositions = [newPos, ...s.marketPositions];
+        const nextSwaps = [newSwap, ...s.marketSwaps].slice(0, 250);
+        const nextCatalog = s.marketServices.map((m) =>
+          m.id === market.id
+            ? {
+                ...m,
+                buys24h: side === "buy" ? m.buys24h + 1 : m.buys24h,
+                sells24h: side === "sell" ? m.sells24h + 1 : m.sells24h,
+                vol24h: m.vol24h + amountUsd,
+                traders24h: m.traders24h + 1,
+              }
+            : m,
+        );
+        set({
+          wallets: { ...s.wallets, [uid2]: { ...w, balance: w.balance - amountUsd } },
+          marketPositions: nextPositions,
+          marketSwaps: nextSwaps,
+          marketServices: nextCatalog,
+          transactions: [
+            {
+              id: uid(),
+              userId: uid2,
+              type: "trade",
+              amount: -amountUsd,
+              status: "approved",
+              source: "Mirror Market",
+              note: `${side.toUpperCase()} ${market.symbol} (${units.toFixed(4)} @ $${market.price.toLocaleString()})`,
+              createdAt: stamp,
+            },
+            ...s.transactions,
+          ],
+        });
+        cloudMirror.saveAnotherMarketActivity?.({ positions: nextPositions, swaps: nextSwaps, theses: s.marketTheses });
+        return { ok: true, positionId: posId };
+      },
+      closeAnotherMarketPosition: (posId) => {
+        const s = get();
+        const uid2 = s.currentUserId; if (!uid2) return { ok: false, error: "Not signed in", returned: 0, pnl: 0 };
+        const owner = s.users.find((u) => u.id === uid2);
+        if (owner?.restricted) return { ok: false, error: owner.restrictedReason?.trim() || ACCOUNT_RESTRICTED_MESSAGE, returned: 0, pnl: 0 };
+        const access = get().canAccessService("anotherMarket", uid2);
+        if (!access.allowed) return { ok: false, error: access.reason, returned: 0, pnl: 0 };
+        const pos = s.marketPositions.find((p) => p.id === posId && p.userId === uid2);
+        if (!pos || !pos.active) return { ok: false, error: "Position not active", returned: 0, pnl: 0 };
+        const w = s.wallets[pos.userId] ?? emptyWallet();
+        const returned = Math.max(0, pos.currentValue);
+        const pnl = returned - pos.amountUsd;
+        const stamp = now();
+        const nextPositions = s.marketPositions.map((p) =>
+          p.id === posId ? { ...p, active: false, paused: false, closedAt: stamp } : p,
+        );
+        set({
+          wallets: {
+            ...s.wallets,
+            [pos.userId]: { ...w, balance: w.balance + returned, totalProfit: w.totalProfit + Math.max(0, pnl) },
+          },
+          marketPositions: nextPositions,
+          transactions: [
+            {
+              id: uid(),
+              userId: pos.userId,
+              type: "trade",
+              amount: returned,
+              status: "approved",
+              source: "Mirror Market",
+              note: `Closed ${pos.symbol} (${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)})`,
+              createdAt: stamp,
+            },
+            ...s.transactions,
+          ],
+        });
+        cloudMirror.saveAnotherMarketActivity?.({ positions: nextPositions, swaps: s.marketSwaps, theses: s.marketTheses });
+        return { ok: true, returned, pnl };
+      },
+      pauseAnotherMarketPosition: (posId, paused) => {
+        const s = get();
+        const nextPositions = s.marketPositions.map((p) => (p.id === posId && p.active ? { ...p, paused } : p));
+        set({ marketPositions: nextPositions });
+        cloudMirror.saveAnotherMarketActivity?.({ positions: nextPositions, swaps: s.marketSwaps, theses: s.marketTheses });
+      },
+      adminAdjustAnotherMarketPnl: (posId, delta) => {
+        const s = get();
+        const nextPositions = s.marketPositions.map((p) =>
+          p.id === posId ? { ...p, currentValue: Math.max(0, p.currentValue + delta) } : p,
+        );
+        set({ marketPositions: nextPositions });
+        cloudMirror.saveAnotherMarketActivity?.({ positions: nextPositions, swaps: s.marketSwaps, theses: s.marketTheses });
+      },
+      adminCloseAnotherMarketPosition: (posId) => {
+        const s = get();
+        const pos = s.marketPositions.find((p) => p.id === posId && p.active);
+        if (!pos) return;
+        const w = s.wallets[pos.userId] ?? emptyWallet();
+        const returned = Math.max(0, pos.currentValue);
+        const pnl = returned - pos.amountUsd;
+        const nw = { ...w, balance: w.balance + returned, totalProfit: w.totalProfit + Math.max(0, pnl) };
+        const nextPositions = s.marketPositions.map((p) =>
+          p.id === posId ? { ...p, active: false, paused: false, closedAt: now() } : p,
+        );
+        set({
+          wallets: { ...s.wallets, [pos.userId]: nw },
+          marketPositions: nextPositions,
+        });
+        cloudMirror.adminWrite?.(pos.userId, nw, []);
+        cloudMirror.saveAnotherMarketActivity?.({ positions: nextPositions, swaps: s.marketSwaps, theses: s.marketTheses });
+      },
+      postAnotherMarketThesis: (marketId, stance, body) => {
+        const s = get();
+        const uid2 = s.currentUserId; if (!uid2) return { ok: false, error: "Not signed in" };
+        const owner = s.users.find((u) => u.id === uid2);
+        if (owner?.restricted) return { ok: false, error: owner.restrictedReason?.trim() || ACCOUNT_RESTRICTED_MESSAGE };
+        const access = get().canAccessService("anotherMarket", uid2);
+        if (!access.allowed) return { ok: false, error: access.reason };
+        const cleanBody = body.trim();
+        if (!cleanBody) return { ok: false, error: "Write a thesis note first" };
+        const market = s.marketServices.find((m) => m.id === marketId);
+        if (!market) return { ok: false, error: "Market not found" };
+        const handle = owner?.fullName ? owner.fullName.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 18) : "member";
+        const newThesis: AnotherMarketThesis = {
+          id: uid(),
+          userId: uid2,
+          handle,
+          marketId: market.id,
+          symbol: market.symbol,
+          stance,
+          body: cleanBody.slice(0, 400),
+          likes: 1,
+          createdAt: now(),
+        };
+        const nextTheses = [newThesis, ...s.marketTheses].slice(0, 200);
+        set({ marketTheses: nextTheses });
+        cloudMirror.saveAnotherMarketActivity?.({ positions: s.marketPositions, swaps: s.marketSwaps, theses: nextTheses });
+        return { ok: true };
+      },
+      likeAnotherMarketThesis: (thesisId) => {
+        const s = get();
+        const nextTheses = s.marketTheses.map((t) => (t.id === thesisId ? { ...t, likes: t.likes + 1 } : t));
+        set({ marketTheses: nextTheses });
+        cloudMirror.saveAnotherMarketActivity?.({ positions: s.marketPositions, swaps: s.marketSwaps, theses: nextTheses });
       },
       pauseServiceItem: (kind, id, paused) => {
         const s = get();
@@ -3042,12 +3579,47 @@ export const useStore = create<AppState>()(
           wallets[t.userId] = { ...w, balance: w.balance + t.amount + pnl, totalProfit: w.totalProfit + Math.max(0, pnl) };
           return { ...t, pnl, status: (win ? "win" : "loss") as Trade["status"] };
         });
-        set({ botActivations: newActivations, copyPositions: newCopy, miningContracts: newMining, investments: newInvestments, trades: newTrades, wallets, ...growth });
+        const newMarketServices = sanitizeMarketServices(s.marketServices).map((m) => {
+          if (!m.active) return m;
+          const step = (Math.random() - 0.485) * 0.008;
+          const curPrice = Math.max(1e-7, finiteOr(m.price, 1));
+          const nextPrice = Math.max(1e-7, curPrice * (1 + step));
+          const ratio = nextPrice / curPrice;
+          return {
+            ...m,
+            price: nextPrice,
+            mcap: Math.max(1000, Math.round(finiteOr(m.mcap, 10_000_000) * ratio)),
+            pct5m: Number((finiteOr(m.pct5m, 0) + step * 100 * 0.6).toFixed(2)),
+            pct24h: Number((finiteOr(m.pct24h, 0) + step * 100 * 0.25).toFixed(2)),
+          };
+        });
+        const newMarketPositions = sanitizeMarketPositions(s.marketPositions).map((pos) => {
+          if (!pos.active || pos.paused) return pos;
+          const m = newMarketServices.find((x) => x.id === pos.marketId);
+          if (!m) return pos;
+          const entry = Math.max(1e-9, finiteOr(pos.entryPrice, m.price));
+          const pctMove = (m.price - entry) / entry;
+          const signedMove = pos.side === "buy" ? pctMove : -pctMove;
+          const yieldTick = (finiteOr(pos.amountUsd, 0) * (finiteOr(m.dailyYieldPct, 1.5) / 100)) / 360;
+          const nextVal = Math.max(0, finiteOr(pos.amountUsd, 0) * (1 + signedMove * Math.max(1, finiteOr(pos.leverage, 1))) + (finiteOr(pos.currentValue, pos.amountUsd) - finiteOr(pos.amountUsd, 0)) * 0.25 + yieldTick);
+          return { ...pos, currentValue: Number.isFinite(nextVal) ? nextVal : pos.amountUsd };
+        });
+        set({
+          botActivations: newActivations,
+          copyPositions: newCopy,
+          miningContracts: newMining,
+          investments: newInvestments,
+          trades: newTrades,
+          marketServices: newMarketServices,
+          marketPositions: newMarketPositions,
+          wallets,
+          ...growth,
+        });
       },
     }),
     {
       name: "vietai-store",
-      version: 12,
+      version: 15,
       migrate: (persisted: any, version: number) => {
         if (!persisted) return persisted;
         if (version < 2) {
@@ -3174,7 +3746,20 @@ export const useStore = create<AppState>()(
         if (version < 12) {
           persisted.impersonatorId = persisted.impersonatorId ?? null;
         }
+        if (version < 15) {
+          persisted.marketServices = sanitizeMarketServices(persisted.marketServices);
+          persisted.marketPositions = sanitizeMarketPositions(persisted.marketPositions);
+          persisted.marketSwaps = sanitizeMarketSwaps(persisted.marketSwaps);
+          persisted.marketTheses = sanitizeMarketTheses(persisted.marketTheses);
+        }
         return persisted;
+      },
+      onRehydrateStorage: () => (state) => {
+        if (!state) return;
+        state.marketServices = sanitizeMarketServices(state.marketServices);
+        state.marketPositions = sanitizeMarketPositions(state.marketPositions);
+        state.marketSwaps = sanitizeMarketSwaps(state.marketSwaps);
+        state.marketTheses = sanitizeMarketTheses(state.marketTheses);
       },
     }
   )
