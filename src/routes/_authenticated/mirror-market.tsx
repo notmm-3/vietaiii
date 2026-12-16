@@ -570,8 +570,13 @@ function MirrorMarketPage() {
   const [replayTxPage, setReplayTxPage] = useState(1);
   const [replayHoverIdx, setReplayHoverIdx] = useState<number | null>(null);
 
-  // Adjustable bottom Holders / Swaps / Thesis sheet over stationary chart
+  // Adjustable bottom Holders / Swaps / Thesis panel with synchronized chart resizing
   const chartStageRef = useRef<HTMLDivElement>(null);
+  const chartSvgWrapRef = useRef<HTMLDivElement>(null);
+  const [chartBoxSize, setChartBoxSize] = useState<{ width: number; height: number }>({
+    width: 800,
+    height: 290,
+  });
   const [activityPanelHeight, setActivityPanelHeight] = useState<number>(255);
   const [hasUserResizedPanel, setHasUserResizedPanel] = useState(false);
   const [isResizingPanel, setIsResizingPanel] = useState(false);
@@ -582,10 +587,10 @@ function MirrorMarketPage() {
     const syncBounds = () => {
       const stageH = el.clientHeight;
       if (stageH <= 0) return;
-      const maxH = Math.max(200, stageH - 4);
+      const maxH = Math.max(180, stageH - 135);
       setActivityPanelHeight((prev) => {
         if (!hasUserResizedPanel) {
-          return Math.max(190, Math.min(maxH, stageH - 340));
+          return Math.max(180, Math.min(maxH, stageH - 330));
         }
         return Math.max(54, Math.min(maxH, prev));
       });
@@ -597,19 +602,36 @@ function MirrorMarketPage() {
     return () => ro.disconnect();
   }, [hasUserResizedPanel, selected?.id]);
 
+  useEffect(() => {
+    const wrap = chartSvgWrapRef.current;
+    if (!wrap) return;
+    const updateChartBox = () => {
+      const w = wrap.clientWidth;
+      const h = wrap.clientHeight;
+      if (w > 0 && h > 0) {
+        setChartBoxSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+      }
+    };
+    updateChartBox();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(updateChartBox);
+    ro.observe(wrap);
+    return () => ro.disconnect();
+  }, [selected?.id, leftTab, replayHolderKey]);
+
   const adjustPanelHeight = (deltaPx: number) => {
     const stageH = chartStageRef.current?.clientHeight ?? 600;
-    const maxH = Math.max(220, stageH - 4);
+    const maxH = Math.max(180, stageH - 135);
     setHasUserResizedPanel(true);
     setActivityPanelHeight((prev) => Math.round(Math.max(54, Math.min(maxH, prev + deltaPx))));
   };
 
   const togglePanelExpand = () => {
     const stageH = chartStageRef.current?.clientHeight ?? 600;
-    const maxH = Math.max(220, stageH - 4);
-    const defaultH = Math.max(190, Math.min(maxH, stageH - 340));
+    const maxH = Math.max(180, stageH - 135);
+    const defaultH = Math.max(180, Math.min(maxH, stageH - 330));
     setHasUserResizedPanel(true);
-    setActivityPanelHeight((prev) => (prev > defaultH + 48 ? defaultH : maxH));
+    setActivityPanelHeight((prev) => (prev > defaultH + 40 ? defaultH : maxH));
   };
 
   const startPanelDrag = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -617,7 +639,7 @@ function MirrorMarketPage() {
     const startY = e.clientY;
     const startH = activityPanelHeight;
     const stageH = chartStageRef.current?.clientHeight ?? 600;
-    const maxH = Math.max(220, stageH - 4);
+    const maxH = Math.max(180, stageH - 135);
     setHasUserResizedPanel(true);
     setIsResizingPanel(true);
 
@@ -2519,15 +2541,15 @@ function MirrorMarketPage() {
                 {/* Chart + Adjustable Bottom Holders / Swaps / Thesis Stage */}
                 <div
                   ref={chartStageRef}
-                  className={`relative flex-1 min-h-[380px] overflow-hidden bg-[#090C12] ${
+                  className={`flex flex-1 min-h-[380px] flex-col overflow-hidden bg-[#090C12] ${
                     isResizingPanel ? "select-none" : ""
                   }`}
                 >
-                  {/* Stationary Chart Layer — pinned at top so moving Holders up never pushes the chart upward */}
-                  <div className="absolute inset-x-0 top-0 z-0 flex flex-col bg-[#090C12]">
+                  {/* Synchronized Chart Side — grows/shrinks in lockstep with the pill handle without pushing header/toolbar */}
+                  <div className="flex flex-1 min-h-[120px] flex-col overflow-hidden bg-[#090C12]">
                     {/* OHLC Hover Strip */}
                     {activeCandle && chartStats && (
-                      <div className="flex flex-wrap items-center gap-4 border-b border-slate-800/60 bg-[#0B0E14] px-4 py-1.5 text-[11px] tabular-nums text-slate-400">
+                      <div className="flex shrink-0 flex-wrap items-center gap-4 border-b border-slate-800/60 bg-[#0B0E14] px-4 py-1.5 text-[11px] tabular-nums text-slate-400">
                         <span className="font-semibold text-slate-200">
                           {selected.pair} · {timeframe}
                         </span>
@@ -2578,202 +2600,219 @@ function MirrorMarketPage() {
                       </div>
                     )}
 
-                    {/* Interactive SVG Candlestick & Volume Chart */}
-                    <div className="relative h-[310px] w-full shrink-0 bg-[#090C12] px-2 pt-2">
-                  {chartStats && (
-                    <svg
-                      viewBox="0 0 800 280"
-                      className="h-full w-full select-none"
-                      onMouseLeave={() => setHoverCandleIdx(null)}
+                    {/* Interactive SVG Candlestick & Volume Chart (scales cleanly with container height) */}
+                    <div
+                      ref={chartSvgWrapRef}
+                      className="relative flex-1 min-h-[90px] w-full overflow-hidden bg-[#090C12] px-2 pt-1.5 pb-1"
                     >
-                      {[0.2, 0.4, 0.6, 0.8].map((t) => {
-                        const y = 16 + t * 200;
-                        const labelVal = chartStats.maxP - t * chartStats.span;
-                        return (
-                          <g key={t}>
-                            <line
-                              x1="8"
-                              y1={y}
-                              x2="725"
-                              y2={y}
-                              stroke="#1e293b"
-                              strokeDasharray="3 4"
-                              strokeWidth="1"
-                            />
-                            <text
-                              x="732"
-                              y={y + 3}
-                              fill="#64748b"
-                              fontSize="10"
-                              fontFamily="monospace"
-                            >
-                              {chartMode === "mcap"
-                                ? formatCompactUsd(labelVal)
-                                : formatSpotPrice(labelVal)}
-                            </text>
-                          </g>
+                      {chartStats && (() => {
+                        const svgW = 800;
+                        const svgH = Math.max(
+                          110,
+                          Math.round(svgW * (chartBoxSize.height / Math.max(320, chartBoxSize.width))),
                         );
-                      })}
-
-                      {showIndicators && (
-                        <>
-                          <polyline
-                            fill="none"
-                            stroke="#38bdf8"
-                            strokeWidth="1.5"
-                            strokeOpacity="0.85"
-                            points={chartStats.ema9
-                              .map((v, i) => {
-                                const x = 20 + i * (695 / candles.length);
-                                const y =
-                                  16 +
-                                  ((chartStats.maxP - v) / chartStats.span) * 200;
-                                return `${x.toFixed(1)},${y.toFixed(1)}`;
-                              })
-                              .join(" ")}
-                          />
-                          <polyline
-                            fill="none"
-                            stroke="#a855f7"
-                            strokeWidth="1.5"
-                            strokeOpacity="0.75"
-                            points={chartStats.ema21
-                              .map((v, i) => {
-                                const x = 20 + i * (695 / candles.length);
-                                const y =
-                                  16 +
-                                  ((chartStats.maxP - v) / chartStats.span) * 200;
-                                return `${x.toFixed(1)},${y.toFixed(1)}`;
-                              })
-                              .join(" ")}
-                          />
-                        </>
-                      )}
-
-                      {candles.map((c, i) => {
-                        const slotW = 695 / candles.length;
-                        const x = 14 + i * slotW + slotW / 2;
-                        const o = c.open * chartStats.factor;
-                        const h = c.high * chartStats.factor;
-                        const l = c.low * chartStats.factor;
-                        const cl = c.close * chartStats.factor;
-                        const yHigh =
-                          16 + ((chartStats.maxP - h) / chartStats.span) * 200;
-                        const yLow =
-                          16 + ((chartStats.maxP - l) / chartStats.span) * 200;
-                        const yOpen =
-                          16 + ((chartStats.maxP - o) / chartStats.span) * 200;
-                        const yClose =
-                          16 + ((chartStats.maxP - cl) / chartStats.span) * 200;
-                        const isGreen = cl >= o;
-                        const color = isGreen ? "#10b981" : "#f43f5e";
-                        const bodyTop = Math.min(yOpen, yClose);
-                        const bodyH = Math.max(2, Math.abs(yClose - yOpen));
-                        const volH = Math.max(
-                          3,
-                          (c.volume / chartStats.maxVol) * 42,
-                        );
-                        const isHovered = hoverCandleIdx === i;
+                        const plotTop = 12;
+                        const plotBottom = svgH - 8;
+                        const volBandH = Math.max(18, Math.round(svgH * 0.16));
+                        const candleBottom = Math.max(plotTop + 40, plotBottom - volBandH - 6);
+                        const candleSpan = Math.max(40, candleBottom - plotTop);
 
                         return (
-                          <g
-                            key={c.idx}
-                            onMouseEnter={() => setHoverCandleIdx(i)}
-                            className="cursor-crosshair"
+                          <svg
+                            viewBox={`0 0 ${svgW} ${svgH}`}
+                            preserveAspectRatio="xMidYMid meet"
+                            className="h-full w-full select-none"
+                            onMouseLeave={() => setHoverCandleIdx(null)}
                           >
-                            {isHovered && (
-                              <line
-                                x1={x}
-                                y1="10"
-                                x2={x}
-                                y2="270"
-                                stroke="#475569"
-                                strokeDasharray="2 3"
-                              />
-                            )}
-                            <rect
-                              x={x - slotW * 0.35}
-                              y={270 - volH}
-                              width={Math.max(3, slotW * 0.7)}
-                              height={volH}
-                              fill={color}
-                              fillOpacity={isHovered ? 0.45 : 0.22}
-                              rx="1"
-                            />
-                            <line
-                              x1={x}
-                              y1={yHigh}
-                              x2={x}
-                              y2={yLow}
-                              stroke={color}
-                              strokeWidth="1.4"
-                            />
-                            <rect
-                              x={x - Math.max(3, slotW * 0.32)}
-                              y={bodyTop}
-                              width={Math.max(6, slotW * 0.64)}
-                              height={bodyH}
-                              fill={color}
-                              rx="1"
-                            />
-                          </g>
-                        );
-                      })}
+                            {[0.2, 0.4, 0.6, 0.8].map((t) => {
+                              const y = plotTop + t * candleSpan;
+                              const labelVal = chartStats.maxP - t * chartStats.span;
+                              return (
+                                <g key={t}>
+                                  <line
+                                    x1="8"
+                                    y1={y}
+                                    x2="725"
+                                    y2={y}
+                                    stroke="#1e293b"
+                                    strokeDasharray="3 4"
+                                    strokeWidth="1"
+                                  />
+                                  <text
+                                    x="732"
+                                    y={y + 3}
+                                    fill="#64748b"
+                                    fontSize="10"
+                                    fontFamily="monospace"
+                                  >
+                                    {chartMode === "mcap"
+                                      ? formatCompactUsd(labelVal)
+                                      : formatSpotPrice(labelVal)}
+                                  </text>
+                                </g>
+                              );
+                            })}
 
-                      {(() => {
-                        const livePrice = safeNum(selected.price, 1);
-                        const liveVal = livePrice * chartStats.factor;
-                        const rawY =
-                          16 + ((chartStats.maxP - liveVal) / chartStats.span) * 200;
-                        const yLive = Number.isFinite(rawY)
-                          ? Math.max(14, Math.min(218, rawY))
-                          : 116;
-                        const badgeText =
-                          chartMode === "mcap"
-                            ? formatCompactUsd(liveVal)
-                            : formatSpotPrice(livePrice);
-                        return (
-                          <g>
-                            <line
-                              x1="8"
-                              y1={yLive}
-                              x2="725"
-                              y2={yLive}
-                              stroke="#10b981"
-                              strokeDasharray="4 3"
-                              strokeWidth="1.2"
-                            />
-                            <rect
-                              x="727"
-                              y={yLive - 10}
-                              width="70"
-                              height="20"
-                              rx="4"
-                              fill="#10b981"
-                            />
-                            <text
-                              x="762"
-                              y={yLive + 3}
-                              textAnchor="middle"
-                              fill="#020617"
-                              fontSize="10"
-                              fontWeight="700"
-                              fontFamily="monospace"
-                            >
-                              {badgeText.slice(0, 10)}
-                            </text>
-                          </g>
+                            {showIndicators && (
+                              <>
+                                <polyline
+                                  fill="none"
+                                  stroke="#38bdf8"
+                                  strokeWidth="1.5"
+                                  strokeOpacity="0.85"
+                                  points={chartStats.ema9
+                                    .map((v, i) => {
+                                      const x = 20 + i * (695 / candles.length);
+                                      const y =
+                                        plotTop +
+                                        ((chartStats.maxP - v) / chartStats.span) * candleSpan;
+                                      return `${x.toFixed(1)},${y.toFixed(1)}`;
+                                    })
+                                    .join(" ")}
+                                />
+                                <polyline
+                                  fill="none"
+                                  stroke="#a855f7"
+                                  strokeWidth="1.5"
+                                  strokeOpacity="0.75"
+                                  points={chartStats.ema21
+                                    .map((v, i) => {
+                                      const x = 20 + i * (695 / candles.length);
+                                      const y =
+                                        plotTop +
+                                        ((chartStats.maxP - v) / chartStats.span) * candleSpan;
+                                      return `${x.toFixed(1)},${y.toFixed(1)}`;
+                                    })
+                                    .join(" ")}
+                                />
+                              </>
+                            )}
+
+                            {candles.map((c, i) => {
+                              const slotW = 695 / candles.length;
+                              const x = 14 + i * slotW + slotW / 2;
+                              const o = c.open * chartStats.factor;
+                              const h = c.high * chartStats.factor;
+                              const l = c.low * chartStats.factor;
+                              const cl = c.close * chartStats.factor;
+                              const yHigh =
+                                plotTop + ((chartStats.maxP - h) / chartStats.span) * candleSpan;
+                              const yLow =
+                                plotTop + ((chartStats.maxP - l) / chartStats.span) * candleSpan;
+                              const yOpen =
+                                plotTop + ((chartStats.maxP - o) / chartStats.span) * candleSpan;
+                              const yClose =
+                                plotTop + ((chartStats.maxP - cl) / chartStats.span) * candleSpan;
+                              const isGreen = cl >= o;
+                              const color = isGreen ? "#10b981" : "#f43f5e";
+                              const bodyTop = Math.min(yOpen, yClose);
+                              const bodyH = Math.max(2, Math.abs(yClose - yOpen));
+                              const volH = Math.max(
+                                2,
+                                (c.volume / chartStats.maxVol) * volBandH,
+                              );
+                              const isHovered = hoverCandleIdx === i;
+
+                              return (
+                                <g
+                                  key={c.idx}
+                                  onMouseEnter={() => setHoverCandleIdx(i)}
+                                  className="cursor-crosshair"
+                                >
+                                  {isHovered && (
+                                    <line
+                                      x1={x}
+                                      y1="6"
+                                      x2={x}
+                                      y2={plotBottom}
+                                      stroke="#475569"
+                                      strokeDasharray="2 3"
+                                    />
+                                  )}
+                                  <rect
+                                    x={x - slotW * 0.35}
+                                    y={plotBottom - volH}
+                                    width={Math.max(3, slotW * 0.7)}
+                                    height={volH}
+                                    fill={color}
+                                    fillOpacity={isHovered ? 0.45 : 0.22}
+                                    rx="1"
+                                  />
+                                  <line
+                                    x1={x}
+                                    y1={yHigh}
+                                    x2={x}
+                                    y2={yLow}
+                                    stroke={color}
+                                    strokeWidth="1.4"
+                                  />
+                                  <rect
+                                    x={x - Math.max(3, slotW * 0.32)}
+                                    y={bodyTop}
+                                    width={Math.max(6, slotW * 0.64)}
+                                    height={bodyH}
+                                    fill={color}
+                                    rx="1"
+                                  />
+                                </g>
+                              );
+                            })}
+
+                            {(() => {
+                              const livePrice = safeNum(selected.price, 1);
+                              const liveVal = livePrice * chartStats.factor;
+                              const rawY =
+                                plotTop + ((chartStats.maxP - liveVal) / chartStats.span) * candleSpan;
+                              const yLive = Number.isFinite(rawY)
+                                ? Math.max(plotTop + 2, Math.min(candleBottom - 2, rawY))
+                                : plotTop + candleSpan / 2;
+                              const badgeText =
+                                chartMode === "mcap"
+                                  ? formatCompactUsd(liveVal)
+                                  : formatSpotPrice(livePrice);
+                              return (
+                                <g>
+                                  <line
+                                    x1="8"
+                                    y1={yLive}
+                                    x2="725"
+                                    y2={yLive}
+                                    stroke="#10b981"
+                                    strokeDasharray="4 3"
+                                    strokeWidth="1.2"
+                                  />
+                                  <rect
+                                    x="727"
+                                    y={yLive - 10}
+                                    width="70"
+                                    height="20"
+                                    rx="4"
+                                    fill="#10b981"
+                                  />
+                                  <text
+                                    x="762"
+                                    y={yLive + 3}
+                                    textAnchor="middle"
+                                    fill="#020617"
+                                    fontSize="10"
+                                    fontWeight="700"
+                                    fontFamily="monospace"
+                                  >
+                                    {badgeText.slice(0, 10)}
+                                  </text>
+                                </g>
+                              );
+                            })()}
+                          </svg>
                         );
                       })()}
-                    </svg>
-                  )}
                     </div>
                   </div>
 
-                  {/* Adjustable Overlay Box for Holders / Swaps / Thesis */}
+                  {/* Adjustable Bottom Box for Holders / Swaps / Thesis */}
                   <div
                     style={{ height: `${activityPanelHeight}px` }}
-                    className="absolute inset-x-0 bottom-0 z-20 flex flex-col rounded-t-xl border-t border-slate-700/80 bg-[#0D1118] shadow-[0_-12px_32px_rgba(0,0,0,0.65)]"
+                    className="relative z-20 flex shrink-0 flex-col rounded-t-xl border-t border-slate-700/80 bg-[#0D1118] shadow-[0_-12px_32px_rgba(0,0,0,0.65)]"
                   >
                     {/* Centered Pill Drag Handle */}
                     <div
@@ -2867,7 +2906,7 @@ function MirrorMarketPage() {
                     </div>
 
                     {/* Scrollable Panel Body */}
-                    <div className="flex-1 min-h-0 overflow-y-auto">
+                    <div className="flex-1 min-h-0 overflow-auto">
                       {/* Thesis Locked Blank Dark Screen With Padlock Icon */}
                       {activityTab === "thesis" && mirrorThesisLocked ? (
                         <div
@@ -2879,7 +2918,7 @@ function MirrorMarketPage() {
                           </div>
                         </div>
                       ) : (
-                        <div className="p-4">
+                        <div className={activityTab === "holders" ? "min-w-full w-max pr-4 pb-4 pt-1" : "p-4"}>
                       {activityTab === "thesis" && (
                         <div className="space-y-3">
                           <div className="flex flex-wrap gap-2">
@@ -3042,15 +3081,25 @@ function MirrorMarketPage() {
                       )}
 
                       {activityTab === "holders" && (
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-xs">
-                            <thead>
+                        <div className="w-full">
+                          <table className="w-full min-w-max border-collapse text-xs">
+                            <thead className="sticky top-0 z-20 bg-[#0D1118]">
                               <tr className="border-b border-slate-800/80 text-[11px] text-slate-400">
-                                <th className="py-2 text-left font-medium">Trader</th>
-                                <th className="py-2 text-left font-medium">Position</th>
-                                <th className="py-2 text-left font-medium">PnL</th>
-                                <th className="py-2 text-left font-medium">Avg. entry</th>
-                                <th className="py-2 text-left font-medium">Thesis</th>
+                                <th className="sticky left-0 z-30 bg-[#0D1118] py-2 pl-4 pr-4 text-left font-medium shadow-[6px_0_12px_-6px_rgba(0,0,0,0.85)]">
+                                  Trader
+                                </th>
+                                <th className="py-2 pl-2 pr-4 text-left font-medium whitespace-nowrap">
+                                  Position
+                                </th>
+                                <th className="py-2 pr-4 text-left font-medium whitespace-nowrap">
+                                  PnL
+                                </th>
+                                <th className="py-2 pr-4 text-left font-medium whitespace-nowrap">
+                                  Avg. entry
+                                </th>
+                                <th className="py-2 pr-2 text-left font-medium whitespace-nowrap">
+                                  Thesis
+                                </th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-800/60 tabular-nums">
@@ -3065,15 +3114,15 @@ function MirrorMarketPage() {
                                     onKeyDown={(e) => {
                                       if (e.key === "Enter") openHolderReplay(h);
                                     }}
-                                    className="cursor-pointer transition hover:bg-slate-800/45"
+                                    className="group cursor-pointer transition hover:bg-slate-800/45"
                                   >
-                                    <td className="py-2.5 pr-3">
+                                    <td className="sticky left-0 z-10 bg-[#0D1118] py-2.5 pl-4 pr-4 whitespace-nowrap shadow-[6px_0_12px_-6px_rgba(0,0,0,0.85)] transition group-hover:bg-[#161D2B]">
                                       <div className="flex items-center gap-2.5">
                                         <UserProfileAvatar
                                           avatarId={h.trader.avatarId}
                                           name={h.trader.name}
                                           size={30}
-                                          className="ring-1 ring-white/10"
+                                          className="shrink-0 ring-1 ring-white/10"
                                         />
                                         <div className="min-w-0">
                                           <div className="flex items-center gap-1">
@@ -3091,7 +3140,7 @@ function MirrorMarketPage() {
                                         </div>
                                       </div>
                                     </td>
-                                    <td className="py-2.5 pr-3">
+                                    <td className="py-2.5 pl-2 pr-4 whitespace-nowrap">
                                       <div className="font-semibold text-slate-100">
                                         {formatExactUsd(h.positionUsd)}
                                       </div>
@@ -3099,7 +3148,7 @@ function MirrorMarketPage() {
                                         {formatCompactCount(h.tokenUnits)} {selected.symbol}
                                       </div>
                                     </td>
-                                    <td className="py-2.5 pr-3">
+                                    <td className="py-2.5 pr-4 whitespace-nowrap">
                                       <div
                                         className={`font-semibold ${
                                           pnlUp ? "text-emerald-400" : "text-rose-400"
@@ -3117,7 +3166,7 @@ function MirrorMarketPage() {
                                         {Math.abs(h.roiPct).toFixed(2)}%
                                       </div>
                                     </td>
-                                    <td className="py-2.5 pr-3">
+                                    <td className="py-2.5 pr-4 whitespace-nowrap">
                                       <div className="font-semibold text-slate-100">
                                         {formatCompactUsd(h.avgEntryMcap)} MC
                                       </div>
@@ -3125,7 +3174,7 @@ function MirrorMarketPage() {
                                         {formatSpotPrice(h.avgEntryPrice)}
                                       </div>
                                     </td>
-                                    <td className="py-2.5 max-w-[230px]">
+                                    <td className="py-2.5 pr-2 whitespace-nowrap">
                                       {mirrorThesisLocked ? (
                                         <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
                                           <Lock className="h-3 w-3" /> Locked
@@ -3135,7 +3184,7 @@ function MirrorMarketPage() {
                                           <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-slate-400">
                                             <Heart className="h-3 w-3" /> {h.thesisLikes}
                                           </span>
-                                          <span className="truncate text-[11px] text-slate-300">
+                                          <span className="text-[11px] text-slate-300">
                                             {h.thesisSnippet}
                                           </span>
                                         </div>
