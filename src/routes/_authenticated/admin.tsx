@@ -3622,10 +3622,15 @@ function LoansTab() {
 function MirrorMarketAdminTab() {
   const marketServices = useStore((s) => s.marketServices) ?? [];
   const marketPositions = useStore((s) => s.marketPositions) ?? [];
+  const marketTraders = useStore((s) => s.marketTraders) ?? [];
   const users = useStore((s) => s.users);
+  const mirrorThesisLocked = useStore((s) => !!s.settings.mirrorThesisLocked);
+  const setMirrorThesisLocked = useStore((s) => s.setMirrorThesisLocked);
   const upsertMarketService = useStore((s) => s.upsertMarketService);
   const deleteMarketService = useStore((s) => s.deleteMarketService);
   const generateMarketServices = useStore((s) => s.generateMarketServices);
+  const generateMirrorEcosystemBatch = useStore((s) => s.generateMirrorEcosystemBatch);
+  const generateMirrorTrades = useStore((s) => s.generateMirrorTrades);
   const pauseAnotherMarketPosition = useStore((s) => s.pauseAnotherMarketPosition);
   const adminAdjustAnotherMarketPnl = useStore((s) => s.adminAdjustAnotherMarketPnl);
   const adminCloseAnotherMarketPosition = useStore((s) => s.adminCloseAnotherMarketPosition);
@@ -3723,12 +3728,12 @@ function MirrorMarketAdminTab() {
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Card className="glass-card p-3.5">
-          <div className="text-xs text-muted-foreground">Total Markets</div>
+          <div className="text-xs text-muted-foreground">Total Markets ({activeMarkets.length} live)</div>
           <div className="mt-1 font-[Space_Grotesk] text-xl font-bold tabular-nums">{marketServices.length}</div>
         </Card>
         <Card className="glass-card p-3.5">
-          <div className="text-xs text-muted-foreground">Live Markets</div>
-          <div className="mt-1 font-[Space_Grotesk] text-xl font-bold tabular-nums text-success">{activeMarkets.length}</div>
+          <div className="text-xs text-muted-foreground">Leaderboard Traders</div>
+          <div className="mt-1 font-[Space_Grotesk] text-xl font-bold tabular-nums text-success">{marketTraders.length}</div>
         </Card>
         <Card className="glass-card p-3.5">
           <div className="text-xs text-muted-foreground">Open Positions</div>
@@ -3739,6 +3744,66 @@ function MirrorMarketAdminTab() {
           <div className="mt-1 font-[Space_Grotesk] text-xl font-bold tabular-nums">{activeUserIds.size}</div>
         </Card>
       </div>
+
+      {/* Thesis Lock & One-Click Ecosystem Generator */}
+      <Card className="glass-card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${mirrorThesisLocked ? "border-amber-500/40 bg-amber-500/15 text-amber-400" : "border-border bg-muted/40 text-muted-foreground"}`}>
+              <Lock className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 font-semibold">
+                <span>Lock Mirror Market Thesis</span>
+                <Badge variant={mirrorThesisLocked ? "destructive" : "secondary"} className="text-[10px]">
+                  {mirrorThesisLocked ? "Locked (Padlock Screen)" : "Unlocked"}
+                </Badge>
+              </div>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                When locked, clicking the Thesis tab in Mirror Market shows a blank dark screen with a padlock and blocks viewing or posting theses.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <Switch
+              aria-label="Lock Mirror Market Thesis"
+              checked={mirrorThesisLocked}
+              onCheckedChange={(checked) => {
+                setMirrorThesisLocked(checked);
+                toast.success(checked ? "Mirror Market Thesis locked with padlock screen" : "Mirror Market Thesis unlocked");
+              }}
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                const res = generateMirrorTrades(10);
+                toast.success(
+                  `Generated +${res.tradesAdded} trades across ${res.tradersUpdated} leaderboard traders`,
+                );
+              }}
+            >
+              <TrendingUp className="mr-1.5 h-3.5 w-3.5" />
+              Generate Trades (+10)
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className="bg-emerald-500 font-semibold text-slate-950 hover:bg-emerald-400"
+              onClick={() => {
+                const res = generateMirrorEcosystemBatch();
+                toast.success(
+                  `Generated +${res.markets} markets/perps, +${res.traders} followable users, +${res.tradesAdded} trades, +${res.theses} theses`,
+                );
+              }}
+            >
+              <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+              Auto-Generate Tokens, Perps, Users &amp; Feeds
+            </Button>
+          </div>
+        </div>
+      </Card>
 
       {/* Add / Edit Market Service */}
       <Card className="glass-card p-4 space-y-3">

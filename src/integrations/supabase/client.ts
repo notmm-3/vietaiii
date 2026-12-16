@@ -2,7 +2,6 @@
 // Supabase environment variables are not configured.
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from './types';
-import { brokeredPreviewStorage } from './previewAuthStorage';
 
 function isNewSupabaseApiKey(value: string): boolean {
   return value.startsWith('sb_publishable_') || value.startsWith('sb_secret_');
@@ -141,12 +140,27 @@ function createSupabaseClient() {
     return createStandaloneFallbackClient();
   }
 
+  const sessionOnlyStorage =
+    typeof window !== 'undefined'
+      ? {
+          getItem: (key: string) => {
+            try { return window.sessionStorage.getItem(key); } catch { return null; }
+          },
+          setItem: (key: string, value: string) => {
+            try { window.sessionStorage.setItem(key, value); } catch { /* ignore */ }
+          },
+          removeItem: (key: string) => {
+            try { window.sessionStorage.removeItem(key); } catch { /* ignore */ }
+          },
+        }
+      : undefined;
+
   return createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     global: {
       fetch: createSupabaseFetch(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY),
     },
     auth: {
-      storage: brokeredPreviewStorage(),
+      storage: sessionOnlyStorage,
       persistSession: true,
       autoRefreshToken: true,
     },

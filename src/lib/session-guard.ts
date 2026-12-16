@@ -1,7 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 
 const FLAG = "vietai-session-alive";
-const CHANNEL = "vietai-session";
 const LOCAL_USER_KEY = "vietai-local-session-uid";
 const IMPERSONATE_KEY = "vietai-silent-access";
 
@@ -18,69 +17,78 @@ export function isSilentImpersonation(): boolean {
   try { return sessionStorage.getItem(IMPERSONATE_KEY) === "1"; } catch { return false; }
 }
 
-/** Marks this browser tab as having an active sign-in (call after successful sign-in). */
+/** Marks this browser tab visit as having an active sign-in (call after successful sign-in). */
 export function markSessionAlive() {
+  if (typeof window === "undefined") return;
   try { sessionStorage.setItem(FLAG, "1"); } catch { /* ignore */ }
 }
 
 export function setLocalSession(userId: string) {
   if (typeof window === "undefined") return;
-  try { localStorage.setItem(LOCAL_USER_KEY, userId); } catch { /* ignore */ }
+  try {
+    sessionStorage.setItem(LOCAL_USER_KEY, userId);
+    localStorage.removeItem(LOCAL_USER_KEY);
+  } catch { /* ignore */ }
   markSessionAlive();
 }
 
 export function getLocalSession(): string | null {
   if (typeof window === "undefined") return null;
-  try { return localStorage.getItem(LOCAL_USER_KEY); } catch { return null; }
+  try {
+    localStorage.removeItem(LOCAL_USER_KEY);
+    if (sessionStorage.getItem(FLAG) !== "1") return null;
+    return sessionStorage.getItem(LOCAL_USER_KEY);
+  } catch { return null; }
 }
 
 export function clearLocalSession() {
   if (typeof window === "undefined") return;
   try {
     localStorage.removeItem(LOCAL_USER_KEY);
+    sessionStorage.removeItem(LOCAL_USER_KEY);
     sessionStorage.removeItem(FLAG);
     sessionStorage.removeItem(IMPERSONATE_KEY);
   } catch { /* ignore */ }
 }
 
+let listenersBound = false;
+
 /**
- * When the browser was closed, sessionStorage is wiped. If a saved sign-in exists but no
- * open tab vouches for it, sign the user out so they must enter email + password again.
+ * Enforce strict per-visit authentication:
+ * - No cross-tab auto-sign-in or localStorage session resurrection.
+ * - Leaving the website / returning via bfcache / opening a fresh tab or visit always requires sign-in again.
  */
 export async function enforceBrowserSession(): Promise<void> {
   if (typeof window === "undefined") return;
-  let bc: BroadcastChannel | null = null;
-  try { bc = new BroadcastChannel(CHANNEL); } catch { /* unsupported */ }
-  if (bc) {
-    bc.onmessage = (e) => {
-      if (e.data === "ping" && sessionStorage.getItem(FLAG)) bc!.postMessage("pong");
-    };
+
+  if (!listenersBound) {
+    listenersBound = true;
+    window.addEventListener("pageshow", (e) => {
+      if (e.persisted) {
+        clearLocalSession();
+        void supabase.auth.signOut().catch(() => {});
+        if (window.location.pathname !== "/auth" && window.location.pathname !== "/") {
+          window.location.replace("/auth");
+        }
+      }
+    });
   }
-  if (sessionStorage.getItem(FLAG)) return;
 
-  let session: unknown = null;
-  try {
-    const { data } = await supabase.auth.getSession();
-    session = data?.session ?? null;
-  } catch {
-    session = null;
-  }
-  const hasLocal = !!getLocalSession();
-  if (!session && !hasLocal) return;
+  // If the visitor came from an external website, always require a fresh sign-in
+  const externalReferrer =
+    typeof document !== "undefined" &&
+    !!document.referrer &&
+    !document.referrer.startsWith(window.location.origin);
 
-  const alive = await new Promise<boolean>((resolve) => {
-    if (!bc) return resolve(false);
-    const t = setTimeout(() => resolve(false), 400);
-    const onMsg = (e: MessageEvent) => {
-      if (e.data === "pong") { clearTimeout(t); bc!.removeEventListener("message", onMsg); resolve(true); }
-    };
-    bc.addEventListener("message", onMsg);
-    bc.postMessage("ping");
-  });
+  const hasVisitFlag = (() => {
+    try { return sessionStorage.getItem(FLAG) === "1"; } catch { return false; }
+  })();
 
-  if (alive) markSessionAlive();
-  else {
+  if (!hasVisitFlag || externalReferrer) {
     clearLocalSession();
-    if (session) await supabase.auth.signOut().catch(() => {});
+    try {
+      const { data } = await supabase.auth.getSession();
+      if (data?.session) await supabase.auth.signOut().catch(() => {});
+    } catch { /* ignore */ }
   }
 }

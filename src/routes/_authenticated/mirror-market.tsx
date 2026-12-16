@@ -1,35 +1,53 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   useStore,
+  type MarketLeaderboardTrader,
   type MarketServiceCategory,
   type MarketServiceItem,
 } from "@/lib/store";
 import { fmtUsd } from "@/lib/prices";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SidebarContext } from "@/components/ui/sidebar-context";
 import {
   ServiceAccessDialog,
   ServiceRestrictedBanner,
 } from "@/components/service-access-dialog";
-import { Logo } from "@/components/logo";
+import { TokenSymbolIcon, UserProfileAvatar } from "@/components/mirror-avatars";
 import { toast } from "sonner";
 import {
+  Activity,
   ArrowDownRight,
   ArrowUpRight,
-  BarChart2,
+  BadgeCheck,
+  Calendar,
   CandlestickChart,
+  ChevronLeft,
   ChevronRight,
+  Clock,
   Copy,
+  ExternalLink,
+  Eye,
+  EyeOff,
   Flame,
   Heart,
   Layers,
+  Lock,
+  Maximize2,
   MessageSquarePlus,
+  Repeat2,
+  RotateCw,
   Search,
+  Share2,
   Sparkles,
   TrendingUp,
   Trophy,
+  UserCheck,
+  UserPlus,
+  Users,
   Wallet,
+  X,
 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/mirror-market")({
@@ -39,7 +57,7 @@ export const Route = createFileRoute("/_authenticated/mirror-market")({
       {
         name: "description",
         content:
-          "Spot tokens, perpetuals, live order flow, and interactive technical charts inside VIET AI Mirror Market.",
+          "Spot tokens, unseen micro-caps, perpetuals, live leaderboard traders, holders, and interactive trade replays inside VIET AI Mirror Market.",
       },
       { property: "og:title", content: "Mirror Market — VIET AI" },
       { property: "og:type", content: "website" },
@@ -50,10 +68,14 @@ export const Route = createFileRoute("/_authenticated/mirror-market")({
 });
 
 type LeftTab = "tokens" | "perps" | "leaderboard" | "feed";
+type CategoryChip = "All" | "New" | MarketServiceCategory;
 type ChartTimeframe = "1m" | "5m" | "15m" | "1h";
 type ChartRange = "1D" | "1W" | "1M" | "3M" | "1Y";
+type ReplayRange = "1H" | "4H" | "1D" | "7D" | "1M" | "ALL";
 type ChartMode = "price" | "mcap";
 type ActivityTab = "holders" | "swaps" | "thesis";
+type LeaderboardRange = "24h" | "7d" | "30d" | "All";
+type LeaderboardSubTab = "traders" | "positions";
 
 type Candle = {
   idx: number;
@@ -63,6 +85,34 @@ type Candle = {
   low: number;
   close: number;
   volume: number;
+};
+
+type HolderTransaction = {
+  id: string;
+  side: "buy" | "sell";
+  dateLabel: string;
+  usdAmount: number;
+  tokensAmount: number;
+  mcapAtFill: number;
+  candleIdx: number;
+  markerKind: "buy-pin" | "avatar";
+};
+
+type TokenHolderEntry = {
+  id: string;
+  trader: MarketLeaderboardTrader;
+  positionUsd: number;
+  tokenUnits: number;
+  pnlUsd: number;
+  roiPct: number;
+  avgEntryMcap: number;
+  avgEntryPrice: number;
+  investedUsd: number;
+  thesisLikes: number;
+  thesisSnippet: string;
+  thesisAuthor: string;
+  thesisAuthorAvatarId: string;
+  transactions: HolderTransaction[];
 };
 
 function safeNum(v: unknown, fallback = 0): number {
@@ -79,25 +129,59 @@ function safeTime(iso: unknown): string {
 function formatCompactUsd(v: unknown): string {
   const n = safeNum(v, 0);
   const abs = Math.abs(n);
-  if (abs >= 1e12) return `$${(n / 1e12).toFixed(2)}T`;
-  if (abs >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
-  if (abs >= 1e6) return `$${(n / 1e6).toFixed(2)}M`;
-  if (abs >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
-  return `$${n.toFixed(2)}`;
+  const sign = n < 0 ? "-" : "";
+  if (abs >= 1e12) return `${sign}$${(abs / 1e12).toFixed(2)}T`;
+  if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(2)}M`;
+  if (abs >= 1e3) return `${sign}$${(abs / 1e3).toFixed(1)}K`;
+  return `${sign}$${abs.toFixed(2)}`;
+}
+
+function formatExactUsd(v: unknown): string {
+  const n = safeNum(v, 0);
+  const abs = Math.abs(n);
+  const sign = n < 0 ? "-" : "";
+  return `${sign}$${abs.toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+function formatCompactCount(v: unknown): string {
+  const n = Math.max(0, safeNum(v, 0));
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
+  return String(Math.round(n));
 }
 
 function formatSpotPrice(v: unknown): string {
   const p = safeNum(v, 0);
-  if (p >= 1000) return `$${p.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (p >= 1000) {
+    return `$${p.toLocaleString(undefined, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+  }
   if (p >= 1) return `$${p.toFixed(2)}`;
   if (p >= 0.01) return `$${p.toFixed(4)}`;
+  if (p >= 0.0001) return `$${p.toFixed(6)}`;
   return `$${p.toFixed(7)}`;
+}
+
+function traderPnlForRange(
+  tr: MarketLeaderboardTrader,
+  range: LeaderboardRange,
+): number {
+  if (range === "24h") return safeNum(tr.pnl24h);
+  if (range === "7d") return safeNum(tr.pnl7d);
+  if (range === "30d") return safeNum(tr.pnl30d);
+  return safeNum(tr.pnlAll);
 }
 
 function buildCandles(
   market: MarketServiceItem,
-  tf: ChartTimeframe,
-  range: ChartRange,
+  tf: ChartTimeframe | ReplayRange,
+  range: ChartRange | ReplayRange,
 ): Candle[] {
   const count = 42;
   let seed = 17;
@@ -111,13 +195,25 @@ function buildCandles(
   };
 
   const volScale =
-    tf === "1m" ? 0.008 : tf === "5m" ? 0.014 : tf === "15m" ? 0.022 : 0.032;
+    tf === "1m" || tf === "1H"
+      ? 0.012
+      : tf === "5m" || tf === "4H"
+        ? 0.018
+        : tf === "15m" || tf === "1D"
+          ? 0.025
+          : 0.036;
   const rangeMult =
-    range === "1D" ? 1 : range === "1W" ? 1.5 : range === "1M" ? 2.1 : range === "3M" ? 2.8 : 3.4;
+    range === "1D" || range === "1H" || range === "4H"
+      ? 1
+      : range === "1W" || range === "7D"
+        ? 1.5
+        : range === "1M"
+          ? 2.1
+          : 2.9;
 
   const anchor = Math.max(1e-8, safeNum(market.price, 1));
   const pct24h = safeNum(market.pct24h, 0);
-  const netBias = pct24h >= 0 ? 0.46 : 0.54;
+  const netBias = pct24h >= 0 ? 0.45 : 0.54;
   const denom = Math.max(0.15, 1 + (pct24h / 100) * 0.45);
   const raw: Omit<Candle, "idx" | "label">[] = [];
   let cursor = anchor / denom;
@@ -127,11 +223,14 @@ function buildCandles(
     const move = (rand() - netBias) * volScale * rangeMult;
     const close =
       i === count - 1 ? anchor : Math.max(anchor * 0.35, open * (1 + move));
-    const wickUp = rand() * volScale * rangeMult * 0.55;
-    const wickDn = rand() * volScale * rangeMult * 0.55;
+    const wickUp = rand() * volScale * rangeMult * 0.6;
+    const wickDn = rand() * volScale * rangeMult * 0.6;
     const high = Math.max(open, close) * (1 + wickUp);
     const low = Math.min(open, close) * (1 - wickDn);
-    const volume = Math.round((0.35 + rand() * 1.4) * (Math.max(1000, safeNum(market.vol24h, 100_000)) / count));
+    const volume = Math.round(
+      (0.35 + rand() * 1.4) *
+        (Math.max(1000, safeNum(market.vol24h, 100_000)) / count),
+    );
     raw.push({ open, high, low, close, volume });
     cursor = close;
   }
@@ -143,8 +242,137 @@ function buildCandles(
   }));
 }
 
+function buildSmoothCurvePath(points: { x: number; y: number }[]): string {
+  if (points.length === 0) return "";
+  if (points.length === 1) return `M ${points[0]!.x} ${points[0]!.y}`;
+  let d = `M ${points[0]!.x.toFixed(1)} ${points[0]!.y.toFixed(1)}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i]!;
+    const p1 = points[i + 1]!;
+    const cx = (p0.x + p1.x) / 2;
+    d += ` C ${cx.toFixed(1)} ${p0.y.toFixed(1)}, ${cx.toFixed(1)} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+  }
+  return d;
+}
+
+function buildTokenHolders(
+  market: MarketServiceItem,
+  traders: MarketLeaderboardTrader[],
+  theses: { userId: string; handle: string; marketId: string; body: string; likes: number }[],
+): TokenHolderEntry[] {
+  const sym = market.symbol.toUpperCase();
+  const basePrice = Math.max(1e-7, safeNum(market.price, 0.01));
+  const baseMcap = Math.max(100_000, safeNum(market.mcap, 1_000_000));
+
+  const prioritized = [...traders].sort((a, b) => {
+    const aHas = a.heldSymbols.some((s) => s.toUpperCase() === sym) || a.topTrades.some((t) => t.marketId === market.id) ? 1 : 0;
+    const bHas = b.heldSymbols.some((s) => s.toUpperCase() === sym) || b.topTrades.some((t) => t.marketId === market.id) ? 1 : 0;
+    if (aHas !== bHas) return bHas - aHas;
+    return safeNum(b.equityValue) - safeNum(a.equityValue);
+  });
+
+  const times = [
+    "Dec 14, 5:21AM",
+    "Dec 14, 5:20AM",
+    "Dec 14, 5:18AM",
+    "Dec 10, 2:23PM",
+    "Dec 5, 4:20PM",
+    "Dec 5, 4:05PM",
+    "Dec 3, 11:42AM",
+    "Nov 29, 9:14PM",
+    "Nov 27, 6:08PM",
+    "Nov 23, 3:55PM",
+    "Nov 19, 1:12PM",
+    "Nov 15, 12:00PM",
+  ];
+
+  const defaultSnippets = [
+    `Accumulating ${market.symbol} spot while on-chain liquidity depth climbs steadily.`,
+    `Kinetiq Q4 investor call at 10 AM EST. Numbers under surface keep going up. Not selling anything.`,
+    `Precompiles Race · early treasury inflows tracking ${market.symbol} breakout.`,
+    `Hype cycle rotation into ${market.symbol} — watching higher lows hold cleanly.`,
+    `Scaling dips quietly ahead of ecosystem integrations on ${market.chain}.`,
+  ];
+
+  return prioritized.slice(0, 12).map((tr, idx) => {
+    const isEdward = tr.id === "tr-edwardyyy" && sym === "MONTRA";
+    const isWalls = tr.id === "tr-inyourwalls" && sym === "MONTRA";
+    const matchTrade = tr.topTrades.find((t) => t.marketId === market.id || t.symbol.toUpperCase() === sym);
+    const seedVal = tr.handle.split("").reduce((acc, ch) => acc + ch.charCodeAt(0), 0) + idx * 19;
+
+    const positionUsd = isWalls
+      ? 169436.8
+      : isEdward
+        ? 162942.87
+        : Number((Math.max(12400, (tr.equityValue * (0.28 - idx * 0.015)) * (0.8 + (seedVal % 5) * 0.08))).toFixed(2));
+
+    const roiPct = isWalls
+      ? 93.79
+      : isEdward
+        ? 25.3
+        : matchTrade
+          ? Number((matchTrade.roiPct * 0.35).toFixed(2))
+          : idx === 2
+            ? -35.96
+            : Number((18 + ((seedVal % 75) + 4.2)).toFixed(2));
+
+    const investedUsd = Number((positionUsd / Math.max(0.35, 1 + roiPct / 100)).toFixed(2));
+    const pnlUsd = Number((positionUsd - investedUsd).toFixed(2));
+    const avgEntryPrice = Number((basePrice / Math.max(0.35, 1 + roiPct / 100)).toFixed(6));
+    const avgEntryMcap = Math.round(baseMcap * (basePrice > 0 ? avgEntryPrice / basePrice : 0.8));
+    const tokenUnits = Math.round(positionUsd / basePrice);
+
+    const matchedThesis =
+      theses.find((th) => th.marketId === market.id && (th.userId === tr.id || th.handle.toLowerCase() === tr.handle.toLowerCase())) ??
+      theses.find((th) => th.marketId === market.id);
+    const thesisAuthorTr = matchedThesis
+      ? traders.find((t) => t.handle.toLowerCase() === matchedThesis.handle.toLowerCase())
+      : undefined;
+
+    const txCount = isEdward ? 25 : 14 + (seedVal % 12);
+    const transactions: HolderTransaction[] = Array.from({ length: txCount }, (_, k) => {
+      const candleIdx = Math.max(3, Math.min(39, Math.round(4 + (k / Math.max(1, txCount - 1)) * 34)));
+      const isSell = k % 5 === 2 && k > 4;
+      const usdAmount =
+        isEdward && k < 7
+          ? [2898.55, 2498.75, 9995.0, 6496.75, 349.69, 1749.13, 225.07][k]!
+          : Number((220 + ((seedVal * (k + 3)) % 9800) + k * 95).toFixed(2));
+      const mcapAtFill = Math.round(avgEntryMcap * (0.78 + ((k * 7) % 11) * 0.09));
+      const tokensAmount = Math.round(usdAmount / Math.max(1e-6, avgEntryPrice * (0.85 + (k % 5) * 0.08)));
+      return {
+        id: `${tr.id}-${market.id}-tx-${k}`,
+        side: isSell ? "sell" : "buy",
+        dateLabel: times[k % times.length]!,
+        usdAmount,
+        tokensAmount,
+        mcapAtFill,
+        candleIdx,
+        markerKind: isSell || k % 4 === 1 ? "avatar" : "buy-pin",
+      };
+    });
+
+    return {
+      id: `${market.id}-${tr.id}`,
+      trader: tr,
+      positionUsd,
+      tokenUnits,
+      pnlUsd,
+      roiPct,
+      avgEntryMcap,
+      avgEntryPrice,
+      investedUsd,
+      thesisLikes: matchedThesis?.likes ?? (8 + (seedVal % 48)),
+      thesisSnippet: matchedThesis?.body ?? defaultSnippets[idx % defaultSnippets.length]!,
+      thesisAuthor: matchedThesis?.handle ?? (idx === 1 ? "trxnd" : tr.handle),
+      thesisAuthorAvatarId: thesisAuthorTr?.avatarId ?? "matrix-node",
+      transactions,
+    };
+  });
+}
+
 function MirrorMarketPage() {
   const navigate = useNavigate();
+  const sidebarCtx = useContext(SidebarContext);
   const user = useStore((s) => s.currentUser());
   const uid = user?.id ?? "";
   const wallet = useStore((s) => (uid ? s.wallets[uid] : undefined)) ?? {
@@ -154,34 +382,109 @@ function MirrorMarketPage() {
     totalWithdrawal: 0,
     bonus: 0,
   };
+  const mirrorThesisLocked = useStore((s) => !!s.settings.mirrorThesisLocked);
   const rawMarketServices = useStore((s) => s.marketServices);
   const rawPositions = useStore((s) => s.marketPositions);
   const rawMarketSwaps = useStore((s) => s.marketSwaps);
   const rawMarketTheses = useStore((s) => s.marketTheses);
+  const rawMarketClans = useStore((s) => s.marketClans);
+  const rawMarketTraders = useStore((s) => s.marketTraders);
+
   const marketServices = useMemo(
-    () => (Array.isArray(rawMarketServices) ? rawMarketServices.filter((m) => !!m && typeof m === "object") : []),
+    () =>
+      Array.isArray(rawMarketServices)
+        ? rawMarketServices.filter((m) => !!m && typeof m === "object")
+        : [],
     [rawMarketServices],
   );
   const allPositions = useMemo(
-    () => (Array.isArray(rawPositions) ? rawPositions.filter((p) => !!p && typeof p === "object") : []),
+    () =>
+      Array.isArray(rawPositions)
+        ? rawPositions.filter((p) => !!p && typeof p === "object")
+        : [],
     [rawPositions],
   );
   const marketSwaps = useMemo(
-    () => (Array.isArray(rawMarketSwaps) ? rawMarketSwaps.filter((sw) => !!sw && typeof sw === "object") : []),
+    () =>
+      Array.isArray(rawMarketSwaps)
+        ? rawMarketSwaps.filter((sw) => !!sw && typeof sw === "object")
+        : [],
     [rawMarketSwaps],
   );
   const marketTheses = useMemo(
-    () => (Array.isArray(rawMarketTheses) ? rawMarketTheses.filter((th) => !!th && typeof th === "object") : []),
+    () =>
+      Array.isArray(rawMarketTheses)
+        ? rawMarketTheses.filter((th) => !!th && typeof th === "object")
+        : [],
     [rawMarketTheses],
   );
+  const marketClans = useMemo(
+    () =>
+      Array.isArray(rawMarketClans)
+        ? [...rawMarketClans]
+            .filter((c) => !!c && typeof c === "object")
+            .sort((a, b) => safeNum(b.pnlUsd) - safeNum(a.pnlUsd))
+        : [],
+    [rawMarketClans],
+  );
+  const marketTraders = useMemo(
+    () =>
+      Array.isArray(rawMarketTraders)
+        ? rawMarketTraders.filter((t) => !!t && typeof t === "object")
+        : [],
+    [rawMarketTraders],
+  );
+
   const tradeAnotherMarket = useStore((s) => s.tradeAnotherMarket);
   const closeAnotherMarketPosition = useStore((s) => s.closeAnotherMarketPosition);
   const postAnotherMarketThesis = useStore((s) => s.postAnotherMarketThesis);
   const likeAnotherMarketThesis = useStore((s) => s.likeAnotherMarketThesis);
+  const toggleFollowMarketTrader = useStore((s) => s.toggleFollowMarketTrader);
+  const tipMarketTrader = useStore((s) => s.tipMarketTrader);
+  const tick = useStore((s) => s.tick);
   const canAccessService = useStore((s) => s.canAccessService);
 
-  const access = uid ? canAccessService("anotherMarket", uid) : { allowed: true, reason: "" };
+  const access = uid
+    ? canAccessService("anotherMarket", uid)
+    : { allowed: true, reason: "" };
   const [restrictedOpen, setRestrictedOpen] = useState(false);
+
+  // Auto-close sidebar menu on entry so Mirror Market fills the desktop view cleanly
+  useEffect(() => {
+    sidebarCtx?.setOpen(false);
+    sidebarCtx?.setOpenMobile(false);
+  }, [sidebarCtx]);
+
+  // Keep Mirror Market live and active continuously while open
+  useEffect(() => {
+    tick();
+    const timer = window.setInterval(() => {
+      tick();
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, [tick]);
+
+  // Mobile landscape mode detection + safe native orientation lock attempt
+  const [isPortraitMobile, setIsPortraitMobile] = useState(false);
+  const [forceLandscape, setForceLandscape] = useState(true);
+  useEffect(() => {
+    const check = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      setIsPortraitMobile(vw < 768 && vh > vw);
+    };
+    check();
+    window.addEventListener("resize", check);
+    try {
+      const orientation = screen.orientation as { lock?: (mode: string) => Promise<void> } | undefined;
+      if (window.innerWidth < 768 && orientation?.lock) {
+        void orientation.lock("landscape").catch(() => {});
+      }
+    } catch {
+      // Orientation lock unsupported in non-fullscreen browsers — fallback CSS landscape handles it
+    }
+    return () => window.removeEventListener("resize", check);
+  }, []);
 
   useEffect(() => {
     if (!access.allowed) setRestrictedOpen(true);
@@ -196,7 +499,8 @@ function MirrorMarketPage() {
     () => activeMarkets[0]?.id ?? "",
   );
   const selected = useMemo(
-    () => activeMarkets.find((m) => m.id === selectedId) ?? activeMarkets[0] ?? null,
+    () =>
+      activeMarkets.find((m) => m.id === selectedId) ?? activeMarkets[0] ?? null,
     [activeMarkets, selectedId],
   );
 
@@ -219,20 +523,46 @@ function MirrorMarketPage() {
   }, []);
 
   const [leftTab, setLeftTab] = useState<LeftTab>("tokens");
-  const [categoryFilter, setCategoryFilter] = useState<"All" | MarketServiceCategory>("All");
+  const [categoryFilter, setCategoryFilter] = useState<CategoryChip>("All");
   const [splitLayout, setSplitLayout] = useState<"bottom" | "right">("bottom");
 
+  // Leaderboard states
+  const [lbSubTab, setLbSubTab] = useState<LeaderboardSubTab>("traders");
+  const [lbRange, setLbRange] = useState<LeaderboardRange>("24h");
+  const [selectedClanId, setSelectedClanId] = useState<string>("all");
+  const [showAllClans, setShowAllClans] = useState(false);
+  const [selectedTraderId, setSelectedTraderId] = useState<string>(
+    () => marketTraders[0]?.id ?? "tr-inyourwalls",
+  );
+  const [profileRange, setProfileRange] = useState<"24h" | "7d" | "30d">("24h");
+  const [hoverEquityIdx, setHoverEquityIdx] = useState<number | null>(null);
+  const [sendAmount, setSendAmount] = useState("100");
+  const [sendNote, setSendNote] = useState("");
+
+  // Candlestick & trade states
   const [timeframe, setTimeframe] = useState<ChartTimeframe>("15m");
   const [chartRange, setChartRange] = useState<ChartRange>("1D");
-  const [chartMode, setChartMode] = useState<ChartMode>("price");
+  const [chartMode, setChartMode] = useState<ChartMode>("mcap");
   const [showIndicators, setShowIndicators] = useState(true);
   const [hoverCandleIdx, setHoverCandleIdx] = useState<number | null>(null);
 
-  const [activityTab, setActivityTab] = useState<ActivityTab>("thesis");
+  const [activityTab, setActivityTab] = useState<ActivityTab>("holders");
   const [thesisOnly, setThesisOnly] = useState(false);
   const [followingOnly, setFollowingOnly] = useState(false);
   const [thesisInput, setThesisInput] = useState("");
   const [thesisStance, setThesisStance] = useState<"bullish" | "bearish">("bullish");
+
+  // Holder Trade Replay Modal / Center Screen state
+  const [replayHolderKey, setReplayHolderKey] = useState<string | null>(null);
+  const [replayRange, setReplayRange] = useState<ReplayRange>("1D");
+  const [replayShowSwaps, setReplayShowSwaps] = useState(true);
+  const [replayShowThesis, setReplayShowThesis] = useState(true);
+  const [replayTxPage, setReplayTxPage] = useState(1);
+  const [replayHoverIdx, setReplayHoverIdx] = useState<number | null>(null);
+
+  // Right-corner hideable "Users Trades" floating button + panel
+  const [cornerHidden, setCornerHidden] = useState(false);
+  const [cornerTradesOpen, setCornerTradesOpen] = useState(false);
 
   const [orderSide, setOrderSide] = useState<"buy" | "sell">("buy");
   const [orderAmount, setOrderAmount] = useState("100");
@@ -249,20 +579,39 @@ function MirrorMarketPage() {
     [myPositions],
   );
   const portfolioValue = useMemo(
-    () => myOpenPositions.reduce((sum, p) => sum + p.currentValue, 0),
+    () => myOpenPositions.reduce((sum, p) => sum + safeNum(p.currentValue), 0),
     [myOpenPositions],
   );
   const portfolioPnl = useMemo(
-    () => myOpenPositions.reduce((sum, p) => sum + (p.currentValue - p.amountUsd), 0),
+    () =>
+      myOpenPositions.reduce(
+        (sum, p) => sum + (safeNum(p.currentValue) - safeNum(p.amountUsd)),
+        0,
+      ),
     [myOpenPositions],
   );
 
+  // Filter tokens/perps with unseen/unknown/new micro-cap coins available across every option
   const visibleMarkets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return activeMarkets.filter((m) => {
-      if (leftTab === "tokens" && m.kind !== "token") return false;
-      if (leftTab === "perps" && m.kind !== "perp") return false;
-      if (categoryFilter !== "All" && m.category !== categoryFilter) return false;
+    const list = activeMarkets.filter((m) => {
+      if (leftTab === "perps" && m.kind !== "perp" && categoryFilter === "All") {
+        return false;
+      }
+      if (leftTab === "tokens" && categoryFilter !== "All" && categoryFilter !== "Perps") {
+        if (categoryFilter === "New") {
+          if (!m.isNew && m.mcap > 25_000_000) return false;
+        } else if (m.category !== categoryFilter) {
+          return false;
+        }
+      } else if (categoryFilter !== "All") {
+        if (categoryFilter === "New") {
+          if (!m.isNew && m.mcap > 25_000_000) return false;
+        } else if (m.category !== categoryFilter) {
+          return false;
+        }
+      }
+
       if (!q) return true;
       return (
         String(m.symbol ?? "").toLowerCase().includes(q) ||
@@ -271,16 +620,118 @@ function MirrorMarketPage() {
         String(m.contractAddress ?? "").toLowerCase().includes(q)
       );
     });
+
+    return [...list].sort((a, b) => {
+      const aNew = a.isNew ? 1 : 0;
+      const bNew = b.isNew ? 1 : 0;
+      if (aNew !== bNew) return bNew - aNew;
+      if (categoryFilter === "All" || categoryFilter === "Trending" || categoryFilter === "New") {
+        const aMicro = safeNum(a.mcap) < 50_000_000 ? 1 : 0;
+        const bMicro = safeNum(b.mcap) < 50_000_000 ? 1 : 0;
+        if (aMicro !== bMicro) return bMicro - aMicro;
+      }
+      return 0;
+    });
   }, [activeMarkets, leftTab, categoryFilter, searchQuery]);
 
-  const leaderboardMarkets = useMemo(
-    () => [...activeMarkets].sort((a, b) => safeNum(b.pct24h) - safeNum(a.pct24h)),
-    [activeMarkets],
-  );
+  const rankedTraders = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return [...marketTraders]
+      .filter((tr) => {
+        if (selectedClanId !== "all" && tr.clanId !== selectedClanId) return false;
+        if (!q) return true;
+        return (
+          tr.name.toLowerCase().includes(q) ||
+          tr.handle.toLowerCase().includes(q) ||
+          tr.heldSymbols.some((s) => s.toLowerCase().includes(q))
+        );
+      })
+      .sort((a, b) => traderPnlForRange(b, lbRange) - traderPnlForRange(a, lbRange));
+  }, [marketTraders, selectedClanId, searchQuery, lbRange]);
+
+  const selectedTrader = useMemo(() => {
+    return (
+      marketTraders.find((t) => t.id === selectedTraderId) ??
+      rankedTraders[0] ??
+      marketTraders[0] ??
+      null
+    );
+  }, [marketTraders, rankedTraders, selectedTraderId]);
+
+  const selectedTraderGlobalRank = useMemo(() => {
+    if (!selectedTrader) return 1;
+    const sortedAll = [...marketTraders].sort(
+      (a, b) => traderPnlForRange(b, lbRange) - traderPnlForRange(a, lbRange),
+    );
+    const idx = sortedAll.findIndex((t) => t.id === selectedTrader.id);
+    return idx >= 0 ? idx + 1 : 1;
+  }, [marketTraders, selectedTrader, lbRange]);
+
+  const userLivePnl = portfolioPnl + safeNum(wallet.totalProfit);
+  const userRankDisplay = useMemo(() => {
+    if (userLivePnl <= 0 && myOpenPositions.length === 0) return "-";
+    const betterCount = marketTraders.filter(
+      (t) => traderPnlForRange(t, lbRange) > userLivePnl,
+    ).length;
+    return String(betterCount + 1);
+  }, [marketTraders, userLivePnl, myOpenPositions.length, lbRange]);
+
+  const leaderboardPositions = useMemo(() => {
+    return marketTraders.flatMap((tr) =>
+      tr.topTrades.slice(0, 2).map((tt, idx) => ({
+        id: `${tr.id}-${tt.marketId}-${idx}`,
+        traderId: tr.id,
+        traderName: tr.name,
+        traderHandle: tr.handle,
+        avatarId: tr.avatarId,
+        marketId: tt.marketId,
+        symbol: tt.symbol,
+        pnlUsd: tt.pnlUsd,
+        roiPct: tt.roiPct,
+      })),
+    );
+  }, [marketTraders]);
+
+  const tokenHolders = useMemo(() => {
+    if (!selected) return [];
+    return buildTokenHolders(selected, marketTraders, marketTheses);
+  }, [selected, marketTraders, marketTheses]);
+
+  const activeReplayHolder = useMemo(() => {
+    if (!replayHolderKey) return null;
+    return tokenHolders.find((h) => h.id === replayHolderKey) ?? null;
+  }, [replayHolderKey, tokenHolders]);
+
+  // Combined live user trades for the hideable right-corner panel
+  const cornerUserTrades = useMemo(() => {
+    const fromSwaps = marketSwaps.slice(0, 24).map((sw) => {
+      const tr = marketTraders.find(
+        (t) => t.id === sw.userId || t.handle.toLowerCase() === sw.handle.toLowerCase(),
+      );
+      return {
+        id: sw.id,
+        handle: sw.handle || "trader",
+        avatarId: tr?.avatarId ?? "default-pink",
+        traderId: tr?.id ?? null,
+        marketId: sw.marketId,
+        symbol: sw.symbol,
+        side: sw.side,
+        amountUsd: safeNum(sw.amountUsd),
+        price: safeNum(sw.price),
+        time: safeTime(sw.createdAt),
+      };
+    });
+    return fromSwaps;
+  }, [marketSwaps, marketTraders]);
 
   const candles = useMemo(
     () => (selected ? buildCandles(selected, timeframe, chartRange) : []),
     [selected, timeframe, chartRange],
+  );
+
+  const replayCandles = useMemo(
+    () => (selected ? buildCandles(selected, replayRange, replayRange) : []),
+    [selected, replayRange],
   );
 
   const filteredPositions = useMemo(
@@ -308,7 +759,7 @@ function MirrorMarketPage() {
     return forPair.length > 0 ? forPair : marketSwaps;
   }, [marketSwaps, selected]);
 
-  const handleOrder = () => {
+  const handleOrder = (overrideSide?: "buy" | "sell") => {
     if (!access.allowed) {
       setRestrictedOpen(true);
       return;
@@ -322,9 +773,10 @@ function MirrorMarketPage() {
       toast.error("Enter a valid USD amount");
       return;
     }
+    const sideToUse = overrideSide ?? orderSide;
     const res = tradeAnotherMarket(
       selected.id,
-      orderSide,
+      sideToUse,
       amt,
       selected.kind === "perp" ? orderLeverage : 1,
     );
@@ -333,7 +785,7 @@ function MirrorMarketPage() {
       return;
     }
     toast.success(
-      `${orderSide === "buy" ? "Bought" : "Sold"} ${selected.symbol} (${fmtUsd(amt)})`,
+      `${sideToUse === "buy" ? "Bought" : "Sold"} ${selected.symbol} (${fmtUsd(amt)})`,
     );
   };
 
@@ -353,6 +805,10 @@ function MirrorMarketPage() {
   };
 
   const handlePostThesis = () => {
+    if (mirrorThesisLocked) {
+      toast.error("Thesis is locked by admin.");
+      return;
+    }
     if (!access.allowed) {
       setRestrictedOpen(true);
       return;
@@ -365,6 +821,46 @@ function MirrorMarketPage() {
     }
     setThesisInput("");
     toast.success(`Thesis posted for ${selected.symbol}`);
+  };
+
+  const handleTipTrader = () => {
+    if (!access.allowed) {
+      setRestrictedOpen(true);
+      return;
+    }
+    if (!selectedTrader) return;
+    const amt = Number(sendAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      toast.error("Enter a valid USD amount");
+      return;
+    }
+    const res = tipMarketTrader(selectedTrader.id, amt, sendNote);
+    if (!res.ok) {
+      toast.error(res.error || "Transfer failed");
+      return;
+    }
+    setSendNote("");
+    toast.success(`Sent ${fmtUsd(amt)} to @${selectedTrader.handle}`);
+  };
+
+  const jumpToMarket = (marketId: string) => {
+    setReplayHolderKey(null);
+    const target = activeMarkets.find((m) => m.id === marketId);
+    if (target) {
+      setSelectedId(target.id);
+      setLeftTab(target.kind === "perp" ? "perps" : "tokens");
+    } else if (activeMarkets[0]) {
+      setSelectedId(activeMarkets[0].id);
+      setLeftTab("tokens");
+    }
+  };
+
+  const openHolderReplay = (holder: TokenHolderEntry) => {
+    setReplayHolderKey(holder.id);
+    setReplayTxPage(1);
+    setReplayHoverIdx(null);
+    setLeftTab("leaderboard");
+    setSelectedTraderId(holder.trader.id);
   };
 
   const activeCandle =
@@ -394,6 +890,42 @@ function MirrorMarketPage() {
     return { factor, maxP, minP, span, maxVol, ema9, ema21 };
   }, [candles, selected, chartMode]);
 
+  const replayChartStats = useMemo(() => {
+    if (!replayCandles.length || !selected) return null;
+    const factor =
+      safeNum(selected.mcap, 1_000_000) / Math.max(1e-9, safeNum(selected.price, 1));
+    const highs = replayCandles.map((c) => c.high * factor);
+    const lows = replayCandles.map((c) => c.low * factor);
+    const maxP = Math.max(...highs);
+    const minP = Math.min(...lows);
+    const span = Math.max(1e-9, maxP - minP);
+    return { factor, maxP, minP, span };
+  }, [replayCandles, selected]);
+
+  const traderChart = useMemo(() => {
+    if (!selectedTrader) return null;
+    const series =
+      selectedTrader.equitySeries.length >= 2
+        ? selectedTrader.equitySeries
+        : [selectedTrader.equityValue * 0.75, selectedTrader.equityValue];
+    const mult =
+      profileRange === "24h" ? 1 : profileRange === "7d" ? 0.94 : 0.86;
+    const vals = series.map((v, idx) =>
+      idx === series.length - 1 ? selectedTrader.equityValue : v * mult,
+    );
+    const minV = Math.min(...vals) * 0.96;
+    const maxV = Math.max(...vals) * 1.03;
+    const span = Math.max(1, maxV - minV);
+    const pts = vals.map((v, i) => ({
+      x: 18 + (i / Math.max(1, vals.length - 1)) * 764,
+      y: 22 + ((maxV - v) / span) * 196,
+      val: v,
+    }));
+    const linePath = buildSmoothCurvePath(pts);
+    const areaPath = `${linePath} L ${pts[pts.length - 1]!.x.toFixed(1)} 232 L ${pts[0]!.x.toFixed(1)} 232 Z`;
+    return { pts, linePath, areaPath };
+  }, [selectedTrader, profileRange]);
+
   const buyRatio = selected
     ? Math.round(
         (safeNum(selected.buys24h, 0) /
@@ -410,41 +942,99 @@ function MirrorMarketPage() {
     );
   }
 
+  const landscapeActive = isPortraitMobile && forceLandscape;
+  const showingReplayView = !!activeReplayHolder && !!selected;
+  const showingLeaderboardView = !showingReplayView && leftTab === "leaderboard" && !!selectedTrader;
+
+  const pageSize = 7;
+  const totalTxPages = activeReplayHolder
+    ? Math.max(1, Math.ceil(activeReplayHolder.transactions.length / pageSize))
+    : 1;
+  const clampedTxPage = Math.min(replayTxPage, totalTxPages);
+  const pagedTransactions = activeReplayHolder
+    ? activeReplayHolder.transactions.slice(
+        (clampedTxPage - 1) * pageSize,
+        clampedTxPage * pageSize,
+      )
+    : [];
+
   return (
-    <div className="space-y-4">
+    <div
+      className={
+        landscapeActive
+          ? "fixed left-1/2 top-1/2 z-50 flex h-[100vw] w-[100vh] -translate-x-1/2 -translate-y-1/2 rotate-90 flex-col overflow-hidden bg-[#0B0E14] text-slate-100"
+          : "-mx-3 -my-4 md:-m-6 flex flex-col min-h-[calc(100vh-4rem)] lg:h-[calc(100vh-4rem)] bg-[#0B0E14] text-slate-100"
+      }
+    >
       {!access.allowed && (
-        <ServiceRestrictedBanner
-          serviceLabel="Mirror Market"
-          reason={access.reason}
-          onOpenPopup={() => setRestrictedOpen(true)}
-        />
+        <div className="border-b border-rose-500/30 bg-[#120D13] px-4 py-2">
+          <ServiceRestrictedBanner
+            serviceLabel="Mirror Market"
+            reason={access.reason}
+            onOpenPopup={() => setRestrictedOpen(true)}
+          />
+        </div>
       )}
 
-      {/* Dark Trading Terminal Shell */}
-      <div className="overflow-hidden rounded-2xl border border-slate-800/90 bg-[#0B0E14] text-slate-100 shadow-2xl">
+      {/* Full-Bleed Dark Trading Terminal Shell */}
+      <div className="relative flex flex-1 min-h-0 flex-col bg-[#0B0E14]">
         {/* Top Terminal Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 bg-[#0F131C] px-4 py-3">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 bg-[#0F131C] px-4 py-2">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2">
-              <Logo compact />
-              <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold tracking-wide text-emerald-400">
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold tracking-wide text-emerald-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
                 Mirror Market
               </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setReplayHolderKey(null);
+                  setLeftTab("tokens");
+                }}
+                className={`text-xs font-medium transition whitespace-nowrap ${
+                  leftTab !== "leaderboard"
+                    ? "text-white"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                Discover
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setReplayHolderKey(null);
+                  setLeftTab("leaderboard");
+                }}
+                className={`text-xs font-medium transition whitespace-nowrap ${
+                  leftTab === "leaderboard"
+                    ? "text-emerald-400"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                Leaderboard
+              </button>
             </div>
 
-            <div className="relative min-w-[200px] flex-1 max-w-md">
+            <div className="relative min-w-[160px] flex-1 max-w-md mx-auto">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <Input
                 ref={searchRef}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && visibleMarkets[0]) {
-                    setSelectedId(visibleMarkets[0].id);
+                  if (e.key === "Enter") {
+                    if (leftTab === "leaderboard" && rankedTraders[0]) {
+                      setReplayHolderKey(null);
+                      setSelectedTraderId(rankedTraders[0].id);
+                    } else if (visibleMarkets[0]) {
+                      setReplayHolderKey(null);
+                      setSelectedId(visibleMarkets[0].id);
+                    }
                   }
                 }}
-                placeholder="Search tokens, perps, or contracts..."
-                className="h-9 border-slate-800 bg-[#0B0E14] pl-8 pr-9 text-xs text-slate-100 placeholder:text-slate-500 focus-visible:ring-emerald-500/40"
+                placeholder="Search unseen tokens, memecoins, traders..."
+                className="h-8 border-slate-800 bg-[#0B0E14] pl-8 pr-9 text-xs text-slate-100 placeholder:text-slate-500 focus-visible:ring-emerald-500/40"
               />
               <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-slate-700 bg-slate-800/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
                 /
@@ -452,8 +1042,20 @@ function MirrorMarketPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4 text-xs">
-            <div className="flex items-center gap-4 tabular-nums">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            {isPortraitMobile && (
+              <button
+                type="button"
+                onClick={() => setForceLandscape((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-800"
+                title="Toggle mobile landscape view"
+              >
+                <RotateCw className="h-3 w-3" />
+                {forceLandscape ? "Portrait" : "Landscape"}
+              </button>
+            )}
+
+            <div className="flex items-center gap-3 tabular-nums">
               <div>
                 <div className="text-[10px] uppercase tracking-wider text-slate-400">Cash</div>
                 <div className="font-semibold text-slate-100">{fmtUsd(wallet.balance)}</div>
@@ -486,50 +1088,56 @@ function MirrorMarketPage() {
           </div>
         </div>
 
-        {/* Main 3-Column Terminal Workspace */}
+        {/* Main 3-Column Full-Screen Terminal Workspace */}
         <div
-          className={`grid gap-0 divide-y divide-slate-800/80 lg:divide-x lg:divide-y-0 ${
-            splitLayout === "right"
-              ? "lg:grid-cols-[290px_minmax(0,1fr)_360px]"
-              : "lg:grid-cols-[270px_minmax(0,1fr)_320px]"
+          className={`grid flex-1 min-h-0 gap-0 ${
+            landscapeActive
+              ? "grid-cols-[235px_minmax(0,1fr)_270px] divide-x divide-y-0 overflow-hidden"
+              : splitLayout === "right"
+                ? "divide-y divide-slate-800/80 lg:divide-x lg:divide-y-0 lg:overflow-hidden lg:grid-cols-[300px_minmax(0,1fr)_360px]"
+                : "divide-y divide-slate-800/80 lg:divide-x lg:divide-y-0 lg:overflow-hidden lg:grid-cols-[285px_minmax(0,1fr)_330px]"
           }`}
         >
-          {/* LEFT PANEL — Markets Watchlist */}
-          <aside className="flex flex-col bg-[#0D1118]">
-            <div className="grid grid-cols-4 gap-1 border-b border-slate-800/80 p-2 text-[11px] font-medium">
+          {/* LEFT PANEL — Tokens / Perps / Leaderboard / Feed */}
+          <aside className="flex min-h-0 flex-col bg-[#0D1118] h-full">
+            <div className="grid shrink-0 grid-cols-4 gap-1 border-b border-slate-800/80 p-2 text-[11px] font-medium">
               {(
                 [
                   { id: "tokens", label: "Tokens", icon: CandlestickChart },
                   { id: "perps", label: "Perps", icon: Layers },
-                  { id: "leaderboard", label: "Top", icon: Trophy },
+                  { id: "leaderboard", label: "Leaderboard", icon: Trophy },
                   { id: "feed", label: "Feed", icon: Flame },
                 ] as const
               ).map((t) => (
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => setLeftTab(t.id)}
-                  className={`flex items-center justify-center gap-1 rounded-md py-1.5 whitespace-nowrap transition ${
+                  onClick={() => {
+                    setReplayHolderKey(null);
+                    setLeftTab(t.id);
+                  }}
+                  className={`flex items-center justify-center gap-1 rounded-md px-1 py-1.5 whitespace-nowrap transition ${
                     leftTab === t.id
                       ? "bg-slate-800 text-white shadow-sm"
                       : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"
                   }`}
                 >
-                  <t.icon className="h-3 w-3" />
-                  <span>{t.label}</span>
+                  <t.icon className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{t.label}</span>
                 </button>
               ))}
             </div>
 
+            {/* Category filter strip */}
             {(leftTab === "tokens" || leftTab === "perps") && (
-              <div className="flex flex-wrap gap-1 border-b border-slate-800/80 px-2.5 py-2">
-                {(["All", "Trending", "Memes", "Majors", "AI", "Perps"] as const).map(
+              <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-slate-800/80 px-2.5 py-2">
+                {(["All", "Trending", "New", "Memes", "AI", "Majors", "Perps"] as const).map(
                   (cat) => (
                     <button
                       key={cat}
                       type="button"
                       onClick={() => setCategoryFilter(cat)}
-                      className={`rounded-md px-2 py-1 text-[11px] font-medium whitespace-nowrap transition ${
+                      className={`rounded-md px-2 py-1 text-[11px] font-medium whitespace-nowrap shrink-0 transition ${
                         categoryFilter === cat
                           ? "bg-emerald-500/20 text-emerald-400"
                           : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
@@ -542,45 +1150,366 @@ function MirrorMarketPage() {
               </div>
             )}
 
-            <div className="flex-1 overflow-y-auto max-h-[680px] divide-y divide-slate-800/50">
-              {leftTab === "feed" ? (
-                marketSwaps.slice(0, 14).map((sw) => (
-                  <button
-                    key={sw.id}
-                    type="button"
-                    onClick={() => setSelectedId(sw.marketId)}
-                    className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-xs transition hover:bg-slate-800/40"
-                  >
-                    <div className="min-w-0">
+            {/* Left Scrollable Body */}
+            <div className="flex-1 min-h-0 overflow-y-auto">
+              {leftTab === "leaderboard" ? (
+                <div className="flex flex-col divide-y divide-slate-800/70">
+                  {/* Clans Grid */}
+                  <div className="p-2.5 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
                       <div className="flex items-center gap-1.5">
-                        <span
-                          className={`font-semibold ${
-                            sw.side === "buy" ? "text-emerald-400" : "text-rose-400"
+                        <span className="font-semibold text-white">Clans</span>
+                        <span className="rounded bg-indigo-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-300">
+                          New
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowAllClans((v) => !v)}
+                        className="inline-flex items-center gap-0.5 text-[11px] text-slate-400 hover:text-white"
+                      >
+                        {showAllClans ? "Collapse" : "View all"}
+                        <ChevronRight className="h-3 w-3" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(showAllClans ? marketClans : marketClans.slice(0, 6)).map(
+                        (clan, idx) => {
+                          const isClanSelected = selectedClanId === clan.id;
+                          return (
+                            <button
+                              key={clan.id}
+                              type="button"
+                              onClick={() =>
+                                setSelectedClanId((prev) =>
+                                  prev === clan.id ? "all" : clan.id,
+                                )
+                              }
+                              className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition ${
+                                isClanSelected
+                                  ? "border-emerald-500/60 bg-emerald-500/10"
+                                  : "border-slate-800/80 bg-[#0B0E14] hover:border-slate-700"
+                              }`}
+                            >
+                              <div className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-700 bg-slate-900 text-[10px] font-bold text-white">
+                                {clan.name.slice(0, 2).toUpperCase()}
+                                <span
+                                  className="absolute -bottom-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full text-[8px] font-bold text-slate-950"
+                                  style={{ backgroundColor: clan.accent }}
+                                >
+                                  {idx + 1}
+                                </span>
+                              </div>
+                              <div className="min-w-0 flex-1 tabular-nums">
+                                <div className="truncate text-[11px] font-semibold text-slate-100">
+                                  {clan.name}
+                                </div>
+                                <div className="flex items-center gap-1 text-[10px]">
+                                  <span className="inline-flex items-center gap-0.5 text-slate-400">
+                                    <Users className="h-2.5 w-2.5" />
+                                    {clan.members}
+                                  </span>
+                                  <span className="truncate font-semibold text-emerald-400">
+                                    +{formatCompactUsd(clan.pnlUsd)}
+                                  </span>
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        },
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Traders | Positions + Timeframe Filters */}
+                  <div className="space-y-2 p-2.5">
+                    <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#0B0E14] p-0.5 text-[11px]">
+                      {(
+                        [
+                          { id: "traders", label: "Traders" },
+                          { id: "positions", label: "Positions" },
+                        ] as const
+                      ).map((st) => (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => setLbSubTab(st.id)}
+                          className={`flex-1 rounded-md py-1 font-semibold transition ${
+                            lbSubTab === st.id
+                              ? "bg-slate-800 text-white"
+                              : "text-slate-400 hover:text-slate-200"
                           }`}
                         >
-                          {sw.side === "buy" ? "BUY" : "SELL"}
-                        </span>
-                        <span className="font-semibold text-slate-100">{sw.symbol}</span>
+                          {st.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-1 text-[11px]">
+                      <div className="flex items-center gap-1 min-w-0">
+                        <select
+                          aria-label="Filter by clan"
+                          value={selectedClanId}
+                          onChange={(e) => setSelectedClanId(e.target.value)}
+                          className="h-7 rounded-md border border-slate-800 bg-[#0B0E14] px-2 text-[11px] font-medium text-slate-200 outline-none"
+                        >
+                          <option value="all">All</option>
+                          {marketClans.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                        {selectedClanId !== "all" && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedClanId("all")}
+                            className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                            title="Clear clan filter"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
                       </div>
-                      <div className="truncate text-[11px] text-slate-400">
-                        @{sw.handle || "trader"} · {safeTime(sw.createdAt)}
+
+                      <div className="flex items-center gap-0.5 rounded-md border border-slate-800 bg-[#0B0E14] p-0.5">
+                        {(["24h", "7d", "30d", "All"] as LeaderboardRange[]).map((tf) => (
+                          <button
+                            key={tf}
+                            type="button"
+                            onClick={() => setLbRange(tf)}
+                            className={`rounded px-1.5 py-0.5 font-medium transition ${
+                              lbRange === tf
+                                ? "bg-slate-800 text-white"
+                                : "text-slate-400 hover:text-slate-200"
+                            }`}
+                          >
+                            {tf}
+                          </button>
+                        ))}
                       </div>
                     </div>
-                    <div className="text-right tabular-nums">
-                      <div className="font-medium text-slate-100">{fmtUsd(safeNum(sw.amountUsd), 0)}</div>
-                      <div className="text-[11px] text-slate-400">
-                        {formatSpotPrice(sw.price)}
+
+                    {/* Your Rank Strip with Default Pink Profile Image */}
+                    <div className="flex items-center justify-between rounded-lg border border-slate-800/80 bg-[#0B0E14] px-2.5 py-2 text-xs tabular-nums">
+                      <div className="flex items-center gap-2">
+                        <UserProfileAvatar
+                          avatarId={user.avatarId ?? "default-pink"}
+                          name={user.fullName}
+                          size={28}
+                          className="ring-1 ring-pink-500/40"
+                        />
+                        <div>
+                          <div className="text-[10px] text-slate-400">Your rank</div>
+                          <div className="font-bold text-white">#{userRankDisplay}</div>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[10px] text-slate-400">PnL</div>
+                        <div
+                          className={`font-semibold ${
+                            userLivePnl > 0
+                              ? "text-emerald-400"
+                              : userLivePnl < 0
+                                ? "text-rose-400"
+                                : "text-slate-400"
+                          }`}
+                        >
+                          {userLivePnl !== 0
+                            ? `${userLivePnl >= 0 ? "+" : ""}${formatCompactUsd(userLivePnl)}`
+                            : "--"}
+                        </div>
                       </div>
                     </div>
-                  </button>
-                ))
-              ) : (leftTab === "leaderboard" ? leaderboardMarkets : visibleMarkets).length === 0 ? (
+                  </div>
+
+                  {/* Ranked Traders or Live Leaderboard Positions */}
+                  {lbSubTab === "traders" ? (
+                    <div className="divide-y divide-slate-800/50">
+                      {rankedTraders.map((tr, idx) => {
+                        const isSel = selectedTrader?.id === tr.id;
+                        const pnlVal = traderPnlForRange(tr, lbRange);
+                        const isFollowing = tr.followedByUserIds.includes(uid);
+                        return (
+                          <div
+                            key={tr.id}
+                            onClick={() => {
+                              setReplayHolderKey(null);
+                              setSelectedTraderId(tr.id);
+                            }}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                setReplayHolderKey(null);
+                                setSelectedTraderId(tr.id);
+                              }
+                            }}
+                            className={`flex cursor-pointer items-center justify-between gap-2 px-3 py-2.5 transition ${
+                              isSel
+                                ? "bg-emerald-500/10 border-l-2 border-l-emerald-400"
+                                : "hover:bg-slate-800/40"
+                            }`}
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span className="w-4 shrink-0 text-[11px] font-medium tabular-nums text-slate-400">
+                                {idx + 1}.
+                              </span>
+                              <UserProfileAvatar
+                                avatarId={tr.avatarId}
+                                name={tr.name}
+                                size={32}
+                                className="ring-1 ring-white/15"
+                              />
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1">
+                                  <span className="truncate text-xs font-semibold text-white">
+                                    {tr.name}
+                                  </span>
+                                  {tr.verified && (
+                                    <BadgeCheck className="h-3 w-3 shrink-0 text-sky-400" />
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    toggleFollowMarketTrader(tr.id);
+                                  }}
+                                  className={`mt-0.5 rounded px-2 py-0.5 text-[10px] font-semibold transition ${
+                                    isFollowing
+                                      ? "bg-emerald-500/20 text-emerald-300"
+                                      : "bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white"
+                                  }`}
+                                >
+                                  {isFollowing ? "Following" : "Follow"}
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="shrink-0 text-right tabular-nums">
+                              <div
+                                className={`text-xs font-semibold ${
+                                  pnlVal >= 0 ? "text-emerald-400" : "text-rose-400"
+                                }`}
+                              >
+                                {pnlVal >= 0 ? "+" : ""}
+                                {formatExactUsd(pnlVal)}
+                              </div>
+                              <div className="mt-1 flex items-center justify-end gap-1">
+                                {tr.heldSymbols.slice(0, 2).map((sym) => (
+                                  <span
+                                    key={sym}
+                                    className="inline-flex items-center gap-0.5 rounded bg-slate-800/90 px-1 py-0.5 text-[9px] font-semibold text-slate-300"
+                                  >
+                                    <TokenSymbolIcon symbol={sym} size={11} />
+                                    {sym.slice(0, 4)}
+                                  </span>
+                                ))}
+                                {tr.heldSymbols.length > 2 && (
+                                  <span className="rounded bg-slate-800 px-1 py-0.5 text-[9px] text-slate-400">
+                                    {tr.heldSymbols.length}+
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-800/50">
+                      {leaderboardPositions.slice(0, 18).map((lp) => (
+                        <button
+                          key={lp.id}
+                          type="button"
+                          onClick={() => jumpToMarket(lp.marketId)}
+                          className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition hover:bg-slate-800/40"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            <UserProfileAvatar avatarId={lp.avatarId} name={lp.traderName} size={28} />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 truncate text-xs font-semibold text-white">
+                                <TokenSymbolIcon symbol={lp.symbol} size={14} />
+                                {lp.symbol}
+                              </div>
+                              <div className="truncate text-[10px] text-slate-400">
+                                @{lp.traderHandle}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="shrink-0 text-right tabular-nums">
+                            <div className="text-xs font-semibold text-emerald-400">
+                              +{formatCompactUsd(lp.pnlUsd)}
+                            </div>
+                            <div className="text-[10px] text-emerald-400/80">
+                              +{lp.roiPct.toFixed(1)}%
+                            </div>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : leftTab === "feed" ? (
+                <div className="divide-y divide-slate-800/50">
+                  {marketSwaps.slice(0, 28).map((sw) => {
+                    const tr = marketTraders.find(
+                      (t) => t.id === sw.userId || t.handle.toLowerCase() === sw.handle.toLowerCase(),
+                    );
+                    return (
+                      <button
+                        key={sw.id}
+                        type="button"
+                        onClick={() => {
+                          setReplayHolderKey(null);
+                          setSelectedId(sw.marketId);
+                        }}
+                        className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-xs transition hover:bg-slate-800/40"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <UserProfileAvatar
+                            avatarId={tr?.avatarId ?? "default-pink"}
+                            name={sw.handle}
+                            size={26}
+                          />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`font-semibold ${
+                                  sw.side === "buy" ? "text-emerald-400" : "text-rose-400"
+                                }`}
+                              >
+                                {sw.side === "buy" ? "BUY" : "SELL"}
+                              </span>
+                              <TokenSymbolIcon symbol={sw.symbol} size={14} />
+                              <span className="font-semibold text-slate-100">{sw.symbol}</span>
+                            </div>
+                            <div className="truncate text-[11px] text-slate-400">
+                              @{sw.handle || "trader"} · {safeTime(sw.createdAt)}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-right tabular-nums">
+                          <div className="font-medium text-slate-100">
+                            {fmtUsd(safeNum(sw.amountUsd), 0)}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            {formatSpotPrice(sw.price)}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : visibleMarkets.length === 0 ? (
                 <div className="p-6 text-center text-xs text-slate-500">
                   No markets match your current filter.
                 </div>
               ) : (
-                (leftTab === "leaderboard" ? leaderboardMarkets : visibleMarkets).map(
-                  (m, idx) => {
+                <div className="divide-y divide-slate-800/50">
+                  {visibleMarkets.map((m) => {
                     const isSel = selected?.id === m.id;
                     const pct24 = safeNum(m.pct24h);
                     const up = pct24 >= 0;
@@ -589,7 +1518,10 @@ function MirrorMarketPage() {
                       <button
                         key={m.id}
                         type="button"
-                        onClick={() => setSelectedId(m.id)}
+                        onClick={() => {
+                          setReplayHolderKey(null);
+                          setSelectedId(m.id);
+                        }}
                         className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition ${
                           isSel
                             ? "bg-emerald-500/10 border-l-2 border-l-emerald-400"
@@ -597,48 +1529,50 @@ function MirrorMarketPage() {
                         }`}
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
-                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-700/80 bg-slate-800/80 text-[11px] font-bold text-slate-100">
-                            {leftTab === "leaderboard"
-                              ? `#${idx + 1}`
-                              : sym.slice(0, 3)}
-                          </div>
+                          <TokenSymbolIcon symbol={sym} size={32} />
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
                               <span className="truncate text-xs font-semibold text-slate-100">
                                 {sym}
                               </span>
-                              <span className="text-[10px] font-medium text-slate-400">
-                                {m.chain || "ETH"}
-                              </span>
+                              {m.isNew && (
+                                <span className="rounded bg-emerald-500/15 px-1 py-0.2 text-[9px] font-bold text-emerald-400">
+                                  NEW
+                                </span>
+                              )}
                             </div>
-                            <div className="truncate text-[11px] text-slate-400">
-                              MCap {formatCompactUsd(m.mcap)}
+                            <div className="truncate text-[11px] tabular-nums text-slate-400">
+                              {formatSpotPrice(m.price)}
                             </div>
                           </div>
                         </div>
 
                         <div className="shrink-0 text-right tabular-nums">
                           <div className="text-xs font-semibold text-slate-100">
-                            {formatSpotPrice(m.price)}
+                            {formatCompactUsd(m.mcap)} MC
                           </div>
                           <div
                             className={`text-[11px] font-medium ${
                               up ? "text-emerald-400" : "text-rose-400"
                             }`}
                           >
-                            {up ? "+" : ""}
-                            {pct24.toFixed(2)}%
+                            {up ? "▲ " : "▼ "}
+                            {Math.abs(pct24).toFixed(2)}%
                           </div>
                         </div>
                       </button>
                     );
-                  },
-                )
+                  })}
+                </div>
               )}
             </div>
 
-            <div className="flex items-center justify-between border-t border-slate-800/80 px-3 py-2 text-[11px] text-slate-400">
-              <span>{activeMarkets.length} markets live</span>
+            <div className="flex shrink-0 items-center justify-between border-t border-slate-800/80 px-3 py-2 text-[11px] text-slate-400">
+              <span>
+                {leftTab === "leaderboard"
+                  ? `${marketTraders.length} active traders`
+                  : `${activeMarkets.length} markets live`}
+              </span>
               <div className="flex items-center gap-1 rounded-md border border-slate-800 bg-[#0B0E14] p-0.5">
                 <button
                   type="button"
@@ -662,16 +1596,716 @@ function MirrorMarketPage() {
             </div>
           </aside>
 
-          {/* CENTER PANEL — Interactive Chart & Community Stream */}
-          <section className="flex min-w-0 flex-col bg-[#0B0E14]">
-            {selected ? (
+          {/* CENTER PANEL — Either Holder Trade Replay OR Trader Profile OR Trading Chart Terminal */}
+          <section className="flex min-w-0 flex-col min-h-0 overflow-y-auto bg-[#0B0E14] h-full">
+            {showingReplayView && activeReplayHolder && selected ? (
+              <div className="flex flex-1 flex-col bg-[#0B0E14]">
+                {/* Replay Top Header: Avatar + Name > | Share | Follow | Close */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 bg-[#0F131C] px-4 py-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const tid = activeReplayHolder.trader.id;
+                      setReplayHolderKey(null);
+                      setLeftTab("leaderboard");
+                      setSelectedTraderId(tid);
+                    }}
+                    className="inline-flex items-center gap-2 text-sm font-semibold text-white hover:text-emerald-400"
+                  >
+                    <UserProfileAvatar
+                      avatarId={activeReplayHolder.trader.avatarId}
+                      name={activeReplayHolder.trader.name}
+                      size={28}
+                    />
+                    <span>{activeReplayHolder.trader.name}</span>
+                    <ChevronRight className="h-4 w-4 text-slate-400" />
+                  </button>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setChartRange("1M")}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white"
+                      title="Expand timeframe"
+                    >
+                      <Maximize2 className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(window.location.href);
+                        toast.success(`Shared ${activeReplayHolder.trader.name}'s ${selected.symbol} position`);
+                      }}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 hover:bg-slate-800"
+                    >
+                      <Share2 className="h-3.5 w-3.5" />
+                      Share
+                    </button>
+                    <Button
+                      size="sm"
+                      onClick={() => toggleFollowMarketTrader(activeReplayHolder.trader.id)}
+                      className={`h-8 whitespace-nowrap font-semibold ${
+                        activeReplayHolder.trader.followedByUserIds.includes(uid)
+                          ? "bg-slate-800 text-emerald-400 hover:bg-slate-700"
+                          : "bg-indigo-500 text-white hover:bg-indigo-400"
+                      }`}
+                    >
+                      {activeReplayHolder.trader.followedByUserIds.includes(uid)
+                        ? "Following"
+                        : "Follow"}
+                    </Button>
+                    <button
+                      type="button"
+                      onClick={() => setReplayHolderKey(null)}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white"
+                      title="Close position replay"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Replay Token Sub-Header */}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/70 px-4 py-3">
+                  <div className="flex items-center gap-3">
+                    <TokenSymbolIcon symbol={selected.symbol} size={34} />
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-[Space_Grotesk] text-base font-bold text-white">
+                          {selected.symbol}
+                        </span>
+                        <BadgeCheck className="h-3.5 w-3.5 text-indigo-400" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(selected.contractAddress);
+                            toast.success("Contract copied");
+                          }}
+                          className="inline-flex items-center gap-1 font-mono text-xs text-slate-400 hover:text-slate-200"
+                        >
+                          {selected.contractAddress} <Copy className="h-3 w-3" />
+                        </button>
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-2 text-[11px]">
+                        <span className="inline-flex items-center gap-1 rounded bg-indigo-500/20 px-1.5 py-0.5 font-semibold text-indigo-300">
+                          Open
+                          <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
+                        </span>
+                        <span className="text-slate-400">{selected.chain} · {selected.name}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="text-right tabular-nums">
+                    <div className="font-[Space_Grotesk] text-base font-bold text-white">
+                      {formatCompactUsd(selected.mcap)} MC
+                    </div>
+                    <div
+                      className={`text-xs font-semibold ${
+                        safeNum(selected.pct24h) >= 0 ? "text-emerald-400" : "text-rose-400"
+                      }`}
+                    >
+                      {safeNum(selected.pct24h) >= 0 ? "▲ " : "▼ "}
+                      {Math.abs(safeNum(selected.pct24h)).toFixed(2)}%
+                    </div>
+                  </div>
+                </div>
+
+                {/* Position Replay Candlestick Chart + Green B Buy Pins + User Avatar Pins */}
+                <div className="relative h-[300px] w-full shrink-0 bg-[#090C12] px-3 pt-2">
+                  {replayChartStats && (
+                    <svg
+                      viewBox="0 0 800 265"
+                      className="h-full w-full select-none"
+                      onMouseLeave={() => setReplayHoverIdx(null)}
+                    >
+                      {[0.18, 0.42, 0.66, 0.88].map((t) => {
+                        const y = 18 + t * 195;
+                        const labelVal = replayChartStats.maxP - t * replayChartStats.span;
+                        return (
+                          <g key={t}>
+                            <line
+                              x1="10"
+                              y1={y}
+                              x2="722"
+                              y2={y}
+                              stroke="#1e293b"
+                              strokeDasharray="3 4"
+                              strokeWidth="1"
+                            />
+                            <text
+                              x="728"
+                              y={y + 3}
+                              fill="#64748b"
+                              fontSize="10"
+                              fontFamily="monospace"
+                            >
+                              {formatCompactUsd(labelVal)}
+                            </text>
+                          </g>
+                        );
+                      })}
+
+                      {/* Dashed Avg. Entry Reference Line */}
+                      {(() => {
+                        const rawY =
+                          18 +
+                          ((replayChartStats.maxP - activeReplayHolder.avgEntryMcap) /
+                            replayChartStats.span) *
+                            195;
+                        const yEntry = Math.max(20, Math.min(208, Number.isFinite(rawY) ? rawY : 138));
+                        return (
+                          <g>
+                            <line
+                              x1="10"
+                              y1={yEntry}
+                              x2="722"
+                              y2={yEntry}
+                              stroke="#94a3b8"
+                              strokeDasharray="2 3"
+                              strokeWidth="1.2"
+                            />
+                            <text
+                              x="16"
+                              y={yEntry - 5}
+                              fill="#cbd5e1"
+                              fontSize="10"
+                              fontFamily="sans-serif"
+                            >
+                              Avg. entry
+                            </text>
+                            <rect x="726" y={yEntry - 9} width="68" height="18" rx="4" fill="#64748b" />
+                            <text
+                              x="760"
+                              y={yEntry + 3}
+                              textAnchor="middle"
+                              fill="#f8fafc"
+                              fontSize="10"
+                              fontWeight="700"
+                              fontFamily="monospace"
+                            >
+                              {formatCompactUsd(activeReplayHolder.avgEntryMcap)}
+                            </text>
+                          </g>
+                        );
+                      })()}
+
+                      {/* Candles */}
+                      {replayCandles.map((c, i) => {
+                        const slotW = 695 / replayCandles.length;
+                        const x = 14 + i * slotW + slotW / 2;
+                        const o = c.open * replayChartStats.factor;
+                        const h = c.high * replayChartStats.factor;
+                        const l = c.low * replayChartStats.factor;
+                        const cl = c.close * replayChartStats.factor;
+                        const yHigh = 18 + ((replayChartStats.maxP - h) / replayChartStats.span) * 195;
+                        const yLow = 18 + ((replayChartStats.maxP - l) / replayChartStats.span) * 195;
+                        const yOpen = 18 + ((replayChartStats.maxP - o) / replayChartStats.span) * 195;
+                        const yClose = 18 + ((replayChartStats.maxP - cl) / replayChartStats.span) * 195;
+                        const isGreen = cl >= o;
+                        const color = isGreen ? "#10b981" : "#f97316";
+                        const bodyTop = Math.min(yOpen, yClose);
+                        const bodyH = Math.max(2, Math.abs(yClose - yOpen));
+                        return (
+                          <g
+                            key={c.idx}
+                            onMouseEnter={() => setReplayHoverIdx(i)}
+                            className="cursor-crosshair"
+                          >
+                            {replayHoverIdx === i && (
+                              <line
+                                x1={x}
+                                y1="12"
+                                x2={x}
+                                y2="238"
+                                stroke="#475569"
+                                strokeDasharray="2 3"
+                              />
+                            )}
+                            <line x1={x} y1={yHigh} x2={x} y2={yLow} stroke={color} strokeWidth="1.4" />
+                            <rect
+                              x={x - Math.max(2.5, slotW * 0.3)}
+                              y={bodyTop}
+                              width={Math.max(5, slotW * 0.6)}
+                              height={bodyH}
+                              fill={color}
+                              rx="1"
+                            />
+                          </g>
+                        );
+                      })}
+
+                      {/* Current MC Badge */}
+                      {(() => {
+                        const rawY =
+                          18 +
+                          ((replayChartStats.maxP - safeNum(selected.mcap)) / replayChartStats.span) *
+                            195;
+                        const yNow = Math.max(18, Math.min(208, Number.isFinite(rawY) ? rawY : 112));
+                        return (
+                          <g>
+                            <line
+                              x1="10"
+                              y1={yNow}
+                              x2="722"
+                              y2={yNow}
+                              stroke="#10b981"
+                              strokeDasharray="3 3"
+                              strokeWidth="1"
+                            />
+                            <rect x="726" y={yNow - 9} width="68" height="18" rx="4" fill="#10b981" />
+                            <text
+                              x="760"
+                              y={yNow + 3}
+                              textAnchor="middle"
+                              fill="#020617"
+                              fontSize="10"
+                              fontWeight="700"
+                              fontFamily="monospace"
+                            >
+                              {formatCompactUsd(selected.mcap)}
+                            </text>
+                          </g>
+                        );
+                      })()}
+
+                      {/* Buy "B" Pins + User Avatar Markers Plotted On Candles */}
+                      {replayShowSwaps &&
+                        activeReplayHolder.transactions.slice(0, 18).map((tx, idx) => {
+                          const c = replayCandles[tx.candleIdx] ?? replayCandles[replayCandles.length - 1];
+                          if (!c) return null;
+                          const slotW = 695 / replayCandles.length;
+                          const x = 14 + tx.candleIdx * slotW + slotW / 2;
+                          const val = c.high * replayChartStats.factor;
+                          const baseY = 18 + ((replayChartStats.maxP - val) / replayChartStats.span) * 195;
+                          const y = Math.max(16, Math.min(216, baseY - 12 - (idx % 3) * 18));
+                          return tx.markerKind === "buy-pin" ? (
+                            <g key={tx.id} className="pointer-events-none">
+                              <circle
+                                cx={x}
+                                cy={y}
+                                r="9"
+                                fill="#10b981"
+                                stroke="#064e3b"
+                                strokeWidth="1.5"
+                              />
+                              <text
+                                x={x}
+                                y={y + 3.5}
+                                textAnchor="middle"
+                                fill="#ffffff"
+                                fontSize="9.5"
+                                fontWeight="800"
+                              >
+                                B
+                              </text>
+                            </g>
+                          ) : (
+                            <g key={tx.id} className="pointer-events-none">
+                              <circle cx={x} cy={y} r="10.5" fill="#ec4899" stroke="#ffffff" strokeWidth="1.2" />
+                              <foreignObject x={x - 9} y={y - 9} width="18" height="18">
+                                <UserProfileAvatar
+                                  avatarId={activeReplayHolder.trader.avatarId}
+                                  name={activeReplayHolder.trader.name}
+                                  size={18}
+                                />
+                              </foreignObject>
+                            </g>
+                          );
+                        })}
+                    </svg>
+                  )}
+                </div>
+
+                {/* Replay Timeframe + Swaps/Thesis Checkboxes */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-y border-slate-800/80 bg-[#0D1118] px-4 py-2 text-xs">
+                  <div className="flex items-center gap-1">
+                    {(["1H", "4H", "1D", "7D", "1M", "ALL"] as ReplayRange[]).map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setReplayRange(r)}
+                        className={`rounded-md px-2.5 py-1 font-medium transition ${
+                          replayRange === r
+                            ? "bg-slate-800 text-white"
+                            : "text-slate-400 hover:text-slate-200"
+                        }`}
+                      >
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-4 text-xs text-slate-300">
+                    <label className="flex cursor-pointer items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={replayShowSwaps}
+                        onChange={(e) => setReplayShowSwaps(e.target.checked)}
+                        className="accent-indigo-500"
+                      />
+                      Swaps
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={replayShowThesis}
+                        onChange={(e) => setReplayShowThesis(e.target.checked)}
+                        className="accent-indigo-500"
+                      />
+                      Thesis
+                    </label>
+                  </div>
+                </div>
+
+                {/* Reposted Thesis Card Below Replay Chart (Respects Admin Lock!) */}
+                {replayShowThesis && (
+                  <div className="p-4">
+                    {mirrorThesisLocked ? (
+                      <div className="flex min-h-[170px] flex-col items-center justify-center rounded-xl border border-slate-800/80 bg-[#090B10]">
+                        <Lock className="h-9 w-9 text-slate-400" />
+                        <div className="mt-2 text-xs font-medium text-slate-500">
+                          Thesis Locked
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-slate-800/80 bg-[#0D1118] p-4 space-y-2.5 text-xs">
+                        <div className="flex items-center gap-2 text-slate-400">
+                          <UserProfileAvatar
+                            avatarId={activeReplayHolder.trader.avatarId}
+                            name={activeReplayHolder.trader.name}
+                            size={20}
+                          />
+                          <span className="font-semibold text-slate-200">
+                            {activeReplayHolder.trader.name}
+                          </span>
+                          <Repeat2 className="h-3.5 w-3.5" />
+                          <span>reposted · 1d</span>
+                        </div>
+
+                        <div className="rounded-lg border border-slate-800/90 bg-[#0B0E14] p-3.5 space-y-2">
+                          <div className="flex items-center gap-2">
+                            <UserProfileAvatar
+                              avatarId={activeReplayHolder.thesisAuthorAvatarId}
+                              name={activeReplayHolder.thesisAuthor}
+                              size={24}
+                            />
+                            <span className="font-semibold text-white">
+                              {activeReplayHolder.thesisAuthor}
+                            </span>
+                            <span className="text-slate-500">1d</span>
+                          </div>
+                          <p className="leading-relaxed text-slate-200">
+                            {activeReplayHolder.thesisSnippet}
+                          </p>
+                          <div className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-300">
+                            <span className="font-bold">𝕏</span>
+                            <span>@{selected.symbol.toLowerCase()}_xyz&apos;s post</span>
+                            <ExternalLink className="h-3 w-3" />
+                          </div>
+                          <div className="flex items-center gap-4 pt-1 text-[11px] text-slate-400 tabular-nums">
+                            <span className="inline-flex items-center gap-1">
+                              <Heart className="h-3.5 w-3.5" /> {activeReplayHolder.thesisLikes}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <Repeat2 className="h-3.5 w-3.5" /> 1
+                            </span>
+                            <span>2,709 views</span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : showingLeaderboardView && selectedTrader ? (
+              <div className="flex flex-col">
+                {/* Profile Cover Photo Banner (sits strictly behind avatar row so nothing is blocked) */}
+                <div className="relative z-0 h-28 w-full overflow-hidden border-b border-slate-800/70 bg-[radial-gradient(circle_at_20%_25%,rgba(16,185,129,0.22),transparent_48%),radial-gradient(circle_at_80%_20%,rgba(99,102,241,0.22),transparent_45%),linear-gradient(120deg,#0D131F_0%,#111B29_52%,#0B1018_100%)]">
+                  <div className="absolute right-4 top-3 z-0 flex items-center gap-1.5 rounded-md border border-emerald-500/30 bg-[#0B0E14]/80 px-2.5 py-1 text-[11px] font-medium text-emerald-400 backdrop-blur-sm">
+                    <Sparkles className="h-3 w-3" />
+                    Live Leaderboard Profile
+                  </div>
+                </div>
+
+                {/* Avatar + Identity + Stats Row */}
+                <div className="relative z-10 px-5 pb-4">
+                  <div className="flex flex-wrap items-end justify-between gap-4 -mt-10">
+                    <div className="flex items-end gap-3.5">
+                      <UserProfileAvatar
+                        avatarId={selectedTrader.avatarId}
+                        name={selectedTrader.name}
+                        size={78}
+                        className="relative z-10 ring-4 ring-[#0B0E14] shadow-xl"
+                      />
+                      <div className="pb-1">
+                        <div className="flex items-center gap-2">
+                          <h1 className="font-[Space_Grotesk] text-xl font-bold text-white">
+                            {selectedTrader.name}
+                          </h1>
+                          {selectedTrader.verified && (
+                            <BadgeCheck className="h-4 w-4 text-sky-400" />
+                          )}
+                        </div>
+                        <div className="text-xs text-slate-400">
+                          @{selectedTrader.handle}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-5 tabular-nums">
+                      <div className="text-center">
+                        <div className="text-sm font-bold text-white">
+                          {selectedTrader.mutuals}
+                        </div>
+                        <div className="text-[11px] text-slate-400">Mutuals</div>
+                      </div>
+                      <div className="text-center">
+                        <div className="text-sm font-bold text-white">
+                          {selectedTrader.following}
+                        </div>
+                        <div className="text-[11px] text-slate-400">Following</div>
+                      </div>
+                      <div className="text-center">
+                        <div className="text-sm font-bold text-white">
+                          {formatCompactCount(selectedTrader.followers)}
+                        </div>
+                        <div className="text-[11px] text-slate-400">Followers</div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(window.location.href);
+                            toast.success(`Copied @${selectedTrader.handle} profile link`);
+                          }}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white"
+                          title="Share trader"
+                        >
+                          <Share2 className="h-3.5 w-3.5" />
+                        </button>
+                        <Button
+                          size="sm"
+                          onClick={() => toggleFollowMarketTrader(selectedTrader.id)}
+                          className={`h-8 whitespace-nowrap font-semibold ${
+                            selectedTrader.followedByUserIds.includes(uid)
+                              ? "bg-slate-800 text-emerald-400 hover:bg-slate-700"
+                              : "bg-indigo-500 text-white hover:bg-indigo-400"
+                          }`}
+                        >
+                          {selectedTrader.followedByUserIds.includes(uid) ? (
+                            <>
+                              <UserCheck className="mr-1.5 h-3.5 w-3.5" />
+                              Following
+                            </>
+                          ) : (
+                            <>
+                              <UserPlus className="mr-1.5 h-3.5 w-3.5" />
+                              Follow
+                            </>
+                          )}
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Bio & Badges */}
+                  <p className="mt-3 text-xs text-slate-200">{selectedTrader.bio}</p>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-4 text-[11px] text-slate-400">
+                    <span className="inline-flex items-center gap-1 font-semibold text-indigo-400">
+                      <Trophy className="h-3.5 w-3.5" />
+                      Top {selectedTraderGlobalRank <= 10 ? 10 : 100} (#{selectedTraderGlobalRank})
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="h-3.5 w-3.5" />
+                      {selectedTrader.avgHoldLabel}
+                    </span>
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <Repeat2 className="h-3.5 w-3.5" />
+                      {selectedTrader.tradesCount.toLocaleString()} trades
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Calendar className="h-3.5 w-3.5" />
+                      {selectedTrader.joinedLabel}
+                    </span>
+                  </div>
+
+                  {/* #1 Trade .. #5 Trade Strip with Token Icons */}
+                  <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+                    {selectedTrader.topTrades.slice(0, 5).map((tt, idx) => (
+                      <button
+                        key={`${tt.marketId}-${idx}`}
+                        type="button"
+                        onClick={() => jumpToMarket(tt.marketId)}
+                        className="rounded-lg border border-slate-800/90 bg-[#0F131C] p-2.5 text-left transition hover:border-emerald-500/50 hover:bg-[#131926]"
+                      >
+                        <div className="flex items-center justify-between text-[10px]">
+                          <span
+                            className={`font-semibold ${
+                              idx === 0 ? "text-amber-400" : "text-slate-400"
+                            }`}
+                          >
+                            #{idx + 1} Trade
+                          </span>
+                          <span className="font-mono text-slate-400">{tt.symbol}</span>
+                        </div>
+                        <div className="mt-1.5 flex items-center gap-1.5 tabular-nums">
+                          <TokenSymbolIcon symbol={tt.symbol} size={18} />
+                          <span className="text-xs font-bold text-emerald-400 truncate">
+                            +{formatExactUsd(tt.pnlUsd)}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-[10px] font-medium tabular-nums text-emerald-400/80">
+                          ▲ {tt.roiPct.toFixed(2)}%
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Trader Portfolio Value & Smooth Green Equity Curve */}
+                <div className="border-t border-slate-800/80 px-5 py-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="tabular-nums">
+                      <div className="font-[Space_Grotesk] text-3xl font-bold tracking-tight text-white">
+                        {hoverEquityIdx !== null && traderChart?.pts[hoverEquityIdx]
+                          ? formatExactUsd(traderChart.pts[hoverEquityIdx]!.val)
+                          : formatExactUsd(selectedTrader.equityValue)}
+                      </div>
+                      <div className="mt-1 flex items-center gap-2 text-xs font-semibold">
+                        <span
+                          className={
+                            traderPnlForRange(selectedTrader, profileRange) >= 0
+                              ? "text-emerald-400"
+                              : "text-rose-400"
+                          }
+                        >
+                          {traderPnlForRange(selectedTrader, profileRange) >= 0 ? "+" : ""}
+                          {formatExactUsd(traderPnlForRange(selectedTrader, profileRange))}
+                        </span>
+                        <span className="text-slate-400">{profileRange}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#0F131C] p-0.5 text-xs">
+                      {(["24h", "7d", "30d"] as const).map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => setProfileRange(r)}
+                          className={`rounded-md px-2.5 py-1 font-medium transition ${
+                            profileRange === r
+                              ? "bg-slate-800 text-white"
+                              : "text-slate-400 hover:text-slate-200"
+                          }`}
+                        >
+                          {r}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Smooth Green Area Chart */}
+                  <div className="mt-3 h-[240px] w-full">
+                    {traderChart && (
+                      <svg
+                        viewBox="0 0 800 240"
+                        className="h-full w-full select-none"
+                        onMouseLeave={() => setHoverEquityIdx(null)}
+                      >
+                        <defs>
+                          <linearGradient id="lbEquityFill" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="#10b981" stopOpacity="0.28" />
+                            <stop offset="100%" stopColor="#10b981" stopOpacity="0.01" />
+                          </linearGradient>
+                        </defs>
+
+                        <path d={traderChart.areaPath} fill="url(#lbEquityFill)" />
+                        <path
+                          d={traderChart.linePath}
+                          fill="none"
+                          stroke="#10b981"
+                          strokeWidth="2.6"
+                          strokeLinecap="round"
+                        />
+
+                        {traderChart.pts.map((pt, idx) => (
+                          <g
+                            key={idx}
+                            onMouseEnter={() => setHoverEquityIdx(idx)}
+                            className="cursor-crosshair"
+                          >
+                            <rect
+                              x={pt.x - 24}
+                              y="0"
+                              width="48"
+                              height="240"
+                              fill="transparent"
+                            />
+                            {hoverEquityIdx === idx && (
+                              <>
+                                <line
+                                  x1={pt.x}
+                                  y1="14"
+                                  x2={pt.x}
+                                  y2="232"
+                                  stroke="#334155"
+                                  strokeDasharray="3 3"
+                                />
+                                <circle
+                                  cx={pt.x}
+                                  cy={pt.y}
+                                  r="5"
+                                  fill="#10b981"
+                                  stroke="#0B0E14"
+                                  strokeWidth="2"
+                                />
+                              </>
+                            )}
+                          </g>
+                        ))}
+                      </svg>
+                    )}
+                  </div>
+
+                  {/* Cash + Token Holdings Summary */}
+                  <div className="mt-3 grid gap-3 border-t border-slate-800/70 pt-3 sm:grid-cols-2">
+                    <div className="flex items-center justify-between rounded-lg border border-slate-800/80 bg-[#0F131C] px-3 py-2.5 text-xs tabular-nums">
+                      <span className="text-slate-400">Total cash</span>
+                      <span className="font-semibold text-white">
+                        {formatExactUsd(selectedTrader.totalCash)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-[#0F131C] px-3 py-2.5 text-xs">
+                      <span className="text-slate-400 shrink-0">Active coins</span>
+                      <div className="flex flex-wrap justify-end gap-1">
+                        {selectedTrader.heldSymbols.slice(0, 4).map((sym) => {
+                          const match = activeMarkets.find(
+                            (m) => m.symbol.toUpperCase() === sym.toUpperCase(),
+                          );
+                          return (
+                            <button
+                              key={sym}
+                              type="button"
+                              onClick={() => match && jumpToMarket(match.id)}
+                              className="inline-flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-200 hover:bg-emerald-500/20 hover:text-emerald-300"
+                            >
+                              <TokenSymbolIcon symbol={sym} size={12} />
+                              {sym}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : selected ? (
               <>
                 {/* Pair Header & Stats */}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 px-4 py-3">
                   <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 font-bold text-emerald-400">
-                      {String(selected.symbol ?? "MKT").slice(0, 3)}
-                    </div>
+                    <TokenSymbolIcon symbol={selected.symbol} size={40} />
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <h1 className="font-[Space_Grotesk] text-lg font-bold tracking-tight text-white">
@@ -680,6 +2314,11 @@ function MirrorMarketPage() {
                         <span className="text-xs text-slate-400">
                           {selected.name} · {selected.chain}
                         </span>
+                        {selected.isNew && (
+                          <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                            New Launch
+                          </span>
+                        )}
                         {selected.kind === "perp" && (
                           <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-300">
                             Up to {selected.maxLeverage ?? 25}x
@@ -855,14 +2494,13 @@ function MirrorMarketPage() {
                 )}
 
                 {/* Interactive SVG Candlestick & Volume Chart */}
-                <div className="relative h-[300px] w-full bg-[#090C12] px-2 pt-2">
+                <div className="relative h-[310px] w-full shrink-0 bg-[#090C12] px-2 pt-2">
                   {chartStats && (
                     <svg
                       viewBox="0 0 800 280"
                       className="h-full w-full select-none"
                       onMouseLeave={() => setHoverCandleIdx(null)}
                     >
-                      {/* Grid lines */}
                       {[0.2, 0.4, 0.6, 0.8].map((t) => {
                         const y = 16 + t * 200;
                         const labelVal = chartStats.maxP - t * chartStats.span;
@@ -892,7 +2530,6 @@ function MirrorMarketPage() {
                         );
                       })}
 
-                      {/* EMA Indicator Overlays */}
                       {showIndicators && (
                         <>
                           <polyline
@@ -928,7 +2565,6 @@ function MirrorMarketPage() {
                         </>
                       )}
 
-                      {/* Candlesticks + Volume Histogram */}
                       {candles.map((c, i) => {
                         const slotW = 695 / candles.length;
                         const x = 14 + i * slotW + slotW / 2;
@@ -999,12 +2635,14 @@ function MirrorMarketPage() {
                         );
                       })}
 
-                      {/* Current live price horizontal dashed line & pill */}
                       {(() => {
                         const livePrice = safeNum(selected.price, 1);
                         const liveVal = livePrice * chartStats.factor;
-                        const rawY = 16 + ((chartStats.maxP - liveVal) / chartStats.span) * 200;
-                        const yLive = Number.isFinite(rawY) ? Math.max(14, Math.min(218, rawY)) : 116;
+                        const rawY =
+                          16 + ((chartStats.maxP - liveVal) / chartStats.span) * 200;
+                        const yLive = Number.isFinite(rawY)
+                          ? Math.max(14, Math.min(218, rawY))
+                          : 116;
                         const badgeText =
                           chartMode === "mcap"
                             ? formatCompactUsd(liveVal)
@@ -1047,32 +2685,43 @@ function MirrorMarketPage() {
                 </div>
 
                 {/* Bottom Interactive Holders / Swaps / Thesis Panel */}
-                <div className="border-t border-slate-800/80 bg-[#0D1118]">
+                <div className="flex-1 border-t border-slate-800/80 bg-[#0D1118]">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 px-4 py-2">
                     <div className="flex items-center gap-1">
                       {(
                         [
-                          { id: "holders", label: "Holders" },
+                          {
+                            id: "holders",
+                            label: `Holders (${safeNum(selected.holders).toLocaleString()})`,
+                          },
                           { id: "swaps", label: "Swaps" },
-                          { id: "thesis", label: "Thesis" },
+                          {
+                            id: "thesis",
+                            label: mirrorThesisLocked
+                              ? "Thesis (Locked)"
+                              : `Thesis (${visibleTheses.length})`,
+                          },
                         ] as const
                       ).map((tab) => (
                         <button
                           key={tab.id}
                           type="button"
                           onClick={() => setActivityTab(tab.id)}
-                          className={`rounded-md px-3 py-1 text-xs font-semibold transition ${
+                          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition ${
                             activityTab === tab.id
                               ? "bg-slate-800 text-white"
                               : "text-slate-400 hover:text-slate-200"
                           }`}
                         >
+                          {tab.id === "thesis" && mirrorThesisLocked && (
+                            <Lock className="h-3 w-3 text-amber-400" />
+                          )}
                           {tab.label}
                         </button>
                       ))}
                     </div>
 
-                    {activityTab === "thesis" && (
+                    {activityTab === "thesis" && !mirrorThesisLocked && (
                       <div className="flex items-center gap-3 text-[11px] text-slate-400">
                         <label className="flex cursor-pointer items-center gap-1.5">
                           <input
@@ -1096,166 +2745,288 @@ function MirrorMarketPage() {
                     )}
                   </div>
 
-                  <div className="max-h-[290px] overflow-y-auto p-4">
-                    {activityTab === "thesis" && (
-                      <div className="space-y-3">
-                        <div className="flex flex-wrap gap-2">
-                          <div className="flex rounded-lg border border-slate-800 bg-[#0B0E14] p-0.5 text-xs">
-                            <button
-                              type="button"
-                              onClick={() => setThesisStance("bullish")}
-                              className={`rounded-md px-2.5 py-1 font-medium transition ${
-                                thesisStance === "bullish"
-                                  ? "bg-emerald-500/20 text-emerald-400"
-                                  : "text-slate-400"
-                              }`}
+                  {/* Thesis Locked Blank Dark Screen With Padlock Icon */}
+                  {activityTab === "thesis" && mirrorThesisLocked ? (
+                    <div
+                      data-testid="thesis-locked-screen"
+                      className="flex min-h-[260px] flex-col items-center justify-center bg-[#07090D] p-8"
+                    >
+                      <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-slate-800 bg-[#0D1118]">
+                        <Lock className="h-8 w-8 text-slate-300" />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-4">
+                      {activityTab === "thesis" && (
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap gap-2">
+                            <div className="flex rounded-lg border border-slate-800 bg-[#0B0E14] p-0.5 text-xs">
+                              <button
+                                type="button"
+                                onClick={() => setThesisStance("bullish")}
+                                className={`rounded-md px-2.5 py-1 font-medium transition ${
+                                  thesisStance === "bullish"
+                                    ? "bg-emerald-500/20 text-emerald-400"
+                                    : "text-slate-400"
+                                }`}
+                              >
+                                Bullish
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setThesisStance("bearish")}
+                                className={`rounded-md px-2.5 py-1 font-medium transition ${
+                                  thesisStance === "bearish"
+                                    ? "bg-rose-500/20 text-rose-400"
+                                    : "text-slate-400"
+                                }`}
+                              >
+                                Bearish
+                              </button>
+                            </div>
+                            <Input
+                              value={thesisInput}
+                              onChange={(e) => setThesisInput(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") handlePostThesis();
+                              }}
+                              placeholder={`Share your ${selected.symbol} trade thesis...`}
+                              className="h-9 flex-1 border-slate-800 bg-[#0B0E14] text-xs text-slate-100 placeholder:text-slate-500"
+                            />
+                            <Button
+                              size="sm"
+                              className="h-9 shrink-0 whitespace-nowrap bg-emerald-500 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+                              onClick={handlePostThesis}
                             >
-                              Bullish
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setThesisStance("bearish")}
-                              className={`rounded-md px-2.5 py-1 font-medium transition ${
-                                thesisStance === "bearish"
-                                  ? "bg-rose-500/20 text-rose-400"
-                                  : "text-slate-400"
-                              }`}
-                            >
-                              Bearish
-                            </button>
+                              <MessageSquarePlus className="mr-1.5 h-3.5 w-3.5" />
+                              Post
+                            </Button>
                           </div>
-                          <Input
-                            value={thesisInput}
-                            onChange={(e) => setThesisInput(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") handlePostThesis();
-                            }}
-                            placeholder={`Share your ${selected.symbol} trade thesis...`}
-                            className="h-9 flex-1 border-slate-800 bg-[#0B0E14] text-xs text-slate-100 placeholder:text-slate-500"
-                          />
-                          <Button
-                            size="sm"
-                            className="h-9 shrink-0 whitespace-nowrap bg-emerald-500 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
-                            onClick={handlePostThesis}
-                          >
-                            <MessageSquarePlus className="mr-1.5 h-3.5 w-3.5" />
-                            Post
-                          </Button>
-                        </div>
 
-                        <div className="space-y-2">
-                          {visibleTheses.map((th) => (
-                            <div
-                              key={th.id}
-                              className="rounded-lg border border-slate-800/80 bg-[#0B0E14] p-3 text-xs"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2">
-                                  <span className="font-semibold text-slate-100">
-                                    @{th.handle}
-                                  </span>
-                                  <span className="text-slate-400">{th.symbol}</span>
-                                  <span
-                                    className={`font-semibold uppercase ${
-                                      th.stance === "bullish"
-                                        ? "text-emerald-400"
-                                        : "text-rose-400"
-                                    }`}
-                                  >
-                                    {th.stance}
-                                  </span>
+                          <div className="space-y-2">
+                            {visibleTheses.map((th) => {
+                              const authorTrader = marketTraders.find(
+                                (t) =>
+                                  t.id === th.userId ||
+                                  t.handle.toLowerCase() === th.handle.toLowerCase(),
+                              );
+                              return (
+                                <div
+                                  key={th.id}
+                                  className="rounded-lg border border-slate-800/80 bg-[#0B0E14] p-3 text-xs"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2">
+                                      <UserProfileAvatar
+                                        avatarId={authorTrader?.avatarId ?? "default-pink"}
+                                        name={th.handle}
+                                        size={22}
+                                      />
+                                      <span className="font-semibold text-slate-100">
+                                        @{th.handle}
+                                      </span>
+                                      <span className="text-slate-400">{th.symbol}</span>
+                                      <span
+                                        className={`font-semibold uppercase ${
+                                          th.stance === "bullish"
+                                            ? "text-emerald-400"
+                                            : "text-rose-400"
+                                        }`}
+                                      >
+                                        {th.stance}
+                                      </span>
+                                    </div>
+                                    <span className="text-[11px] text-slate-500">
+                                      {safeTime(th.createdAt)}
+                                    </span>
+                                  </div>
+                                  <p className="mt-1.5 leading-relaxed text-slate-300">
+                                    {th.body}
+                                  </p>
+                                  <div className="mt-2 flex items-center gap-3">
+                                    <button
+                                      type="button"
+                                      onClick={() => likeAnotherMarketThesis(th.id)}
+                                      className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-rose-400"
+                                    >
+                                      <Heart className="h-3 w-3" /> {safeNum(th.likes)}
+                                    </button>
+                                  </div>
                                 </div>
-                                <span className="text-[11px] text-slate-500">
-                                  {safeTime(th.createdAt)}
-                                </span>
-                              </div>
-                              <p className="mt-1.5 leading-relaxed text-slate-300">
-                                {th.body}
-                              </p>
-                              <div className="mt-2 flex items-center gap-3">
-                                <button
-                                  type="button"
-                                  onClick={() => likeAnotherMarketThesis(th.id)}
-                                  className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-rose-400"
-                                >
-                                  <Heart className="h-3 w-3" /> {safeNum(th.likes)}
-                                </button>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {activityTab === "swaps" && (
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-xs">
-                          <thead>
-                            <tr className="border-b border-slate-800 text-[11px] text-slate-400">
-                              <th className="py-1.5 text-left">Trader</th>
-                              <th className="py-1.5 text-left">Pair</th>
-                              <th className="py-1.5 text-left">Side</th>
-                              <th className="py-1.5 text-right">Amount</th>
-                              <th className="py-1.5 text-right">Price</th>
-                              <th className="py-1.5 text-right">Time</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-800/60 tabular-nums">
-                            {visibleSwaps.slice(0, 15).map((sw) => (
-                              <tr key={sw.id}>
-                                <td className="py-2 text-slate-200">@{sw.handle || "trader"}</td>
-                                <td className="py-2 font-medium text-slate-100">{sw.symbol}</td>
-                                <td
-                                  className={`py-2 font-semibold uppercase ${
-                                    sw.side === "buy" ? "text-emerald-400" : "text-rose-400"
-                                  }`}
-                                >
-                                  {sw.side}
-                                </td>
-                                <td className="py-2 text-right text-slate-100">
-                                  {fmtUsd(safeNum(sw.amountUsd))}
-                                </td>
-                                <td className="py-2 text-right text-slate-300">
-                                  {formatSpotPrice(sw.price)}
-                                </td>
-                                <td className="py-2 text-right text-slate-400">
-                                  {safeTime(sw.createdAt)}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-
-                    {activityTab === "holders" && (
-                      <div className="space-y-2 text-xs">
-                        <div className="flex items-center justify-between text-[11px] text-slate-400">
-                          <span>Top Liquidity &amp; Vault Holders ({safeNum(selected.holders).toLocaleString()})</span>
-                          <span>Contract: {selected.contractAddress}</span>
-                        </div>
-                        {[
-                          { label: "VIET AI Liquidity Vault", share: "18.4%", value: safeNum(selected.liquidity) * 0.55 },
-                          { label: "Institutional Market Maker Pool", share: "11.2%", value: safeNum(selected.liquidity) * 0.31 },
-                          { label: "Quant Treasury Escrow", share: "6.8%", value: safeNum(selected.liquidity) * 0.14 },
-                          { label: "Active Member Allocations", share: "4.1%", value: Math.max(25000, portfolioValue) },
-                        ].map((row) => (
-                          <div
-                            key={row.label}
-                            className="flex items-center justify-between rounded-lg border border-slate-800/70 bg-[#0B0E14] px-3 py-2 tabular-nums"
-                          >
-                            <span className="font-medium text-slate-200">{row.label}</span>
-                            <div className="flex items-center gap-4">
-                              <span className="text-slate-400">{row.share}</span>
-                              <span className="font-semibold text-emerald-400">
-                                {formatCompactUsd(row.value)}
-                              </span>
-                            </div>
+                              );
+                            })}
                           </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                        </div>
+                      )}
+
+                      {activityTab === "swaps" && (
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-xs">
+                            <thead>
+                              <tr className="border-b border-slate-800 text-[11px] text-slate-400">
+                                <th className="py-1.5 text-left">Trader</th>
+                                <th className="py-1.5 text-left">Pair</th>
+                                <th className="py-1.5 text-left">Side</th>
+                                <th className="py-1.5 text-right">Amount</th>
+                                <th className="py-1.5 text-right">Price</th>
+                                <th className="py-1.5 text-right">Time</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-800/60 tabular-nums">
+                              {visibleSwaps.slice(0, 15).map((sw) => {
+                                const tr = marketTraders.find(
+                                  (t) =>
+                                    t.id === sw.userId ||
+                                    t.handle.toLowerCase() === sw.handle.toLowerCase(),
+                                );
+                                return (
+                                  <tr key={sw.id}>
+                                    <td className="py-2">
+                                      <div className="flex items-center gap-2 text-slate-200">
+                                        <UserProfileAvatar
+                                          avatarId={tr?.avatarId ?? "default-pink"}
+                                          name={sw.handle}
+                                          size={20}
+                                        />
+                                        <span>@{sw.handle || "trader"}</span>
+                                      </div>
+                                    </td>
+                                    <td className="py-2 font-medium text-slate-100">
+                                      {sw.symbol}
+                                    </td>
+                                    <td
+                                      className={`py-2 font-semibold uppercase ${
+                                        sw.side === "buy" ? "text-emerald-400" : "text-rose-400"
+                                      }`}
+                                    >
+                                      {sw.side}
+                                    </td>
+                                    <td className="py-2 text-right text-slate-100">
+                                      {fmtUsd(safeNum(sw.amountUsd))}
+                                    </td>
+                                    <td className="py-2 text-right text-slate-300">
+                                      {formatSpotPrice(sw.price)}
+                                    </td>
+                                    <td className="py-2 text-right text-slate-400">
+                                      {safeTime(sw.createdAt)}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+
+                      {activityTab === "holders" && (
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-xs">
+                            <thead>
+                              <tr className="border-b border-slate-800/80 text-[11px] text-slate-400">
+                                <th className="py-2 text-left font-medium">Trader</th>
+                                <th className="py-2 text-left font-medium">Position</th>
+                                <th className="py-2 text-left font-medium">PnL</th>
+                                <th className="py-2 text-left font-medium">Avg. entry</th>
+                                <th className="py-2 text-left font-medium">Thesis</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-800/60 tabular-nums">
+                              {tokenHolders.map((h) => {
+                                const pnlUp = h.pnlUsd >= 0;
+                                return (
+                                  <tr
+                                    key={h.id}
+                                    onClick={() => openHolderReplay(h)}
+                                    role="button"
+                                    tabIndex={0}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter") openHolderReplay(h);
+                                    }}
+                                    className="cursor-pointer transition hover:bg-slate-800/45"
+                                  >
+                                    <td className="py-2.5 pr-3">
+                                      <div className="flex items-center gap-2.5">
+                                        <UserProfileAvatar
+                                          avatarId={h.trader.avatarId}
+                                          name={h.trader.name}
+                                          size={30}
+                                          className="ring-1 ring-white/10"
+                                        />
+                                        <div className="min-w-0">
+                                          <div className="flex items-center gap-1">
+                                            <span className="font-semibold text-white">
+                                              {h.trader.name}
+                                            </span>
+                                            {h.trader.verified && (
+                                              <BadgeCheck className="h-3 w-3 shrink-0 text-sky-400" />
+                                            )}
+                                          </div>
+                                          <div className="flex items-center gap-1 text-[10px] text-slate-400">
+                                            <Clock className="h-2.5 w-2.5" />
+                                            <span>{h.trader.avgHoldLabel}</span>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    </td>
+                                    <td className="py-2.5 pr-3">
+                                      <div className="font-semibold text-slate-100">
+                                        {formatExactUsd(h.positionUsd)}
+                                      </div>
+                                      <div className="text-[10px] text-slate-400">
+                                        {formatCompactCount(h.tokenUnits)} {selected.symbol}
+                                      </div>
+                                    </td>
+                                    <td className="py-2.5 pr-3">
+                                      <div
+                                        className={`font-semibold ${
+                                          pnlUp ? "text-emerald-400" : "text-rose-400"
+                                        }`}
+                                      >
+                                        {pnlUp ? "+" : ""}
+                                        {formatExactUsd(h.pnlUsd)}
+                                      </div>
+                                      <div
+                                        className={`text-[10px] font-medium ${
+                                          pnlUp ? "text-emerald-400" : "text-rose-400"
+                                        }`}
+                                      >
+                                        {pnlUp ? "▲ " : "▼ "}
+                                        {Math.abs(h.roiPct).toFixed(2)}%
+                                      </div>
+                                    </td>
+                                    <td className="py-2.5 pr-3">
+                                      <div className="font-semibold text-slate-100">
+                                        {formatCompactUsd(h.avgEntryMcap)} MC
+                                      </div>
+                                      <div className="text-[10px] text-slate-400">
+                                        {formatSpotPrice(h.avgEntryPrice)}
+                                      </div>
+                                    </td>
+                                    <td className="py-2.5 max-w-[230px]">
+                                      {mirrorThesisLocked ? (
+                                        <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                                          <Lock className="h-3 w-3" /> Locked
+                                        </span>
+                                      ) : (
+                                        <div className="flex items-center gap-3">
+                                          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-slate-400">
+                                            <Heart className="h-3 w-3" /> {h.thesisLikes}
+                                          </span>
+                                          <span className="truncate text-[11px] text-slate-300">
+                                            {h.thesisSnippet}
+                                          </span>
+                                        </div>
+                                      )}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </>
             ) : (
@@ -1265,233 +3036,489 @@ function MirrorMarketPage() {
             )}
           </section>
 
-          {/* RIGHT PANEL — Order Ticket, Your Positions, About */}
-          <aside className="flex flex-col divide-y divide-slate-800/80 bg-[#0D1118]">
-            {/* Trade Ticket */}
-            <div className="space-y-3 p-4">
-              <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-800 bg-[#0B0E14] p-1 text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() => setOrderSide("buy")}
-                  className={`rounded-md py-2 transition ${
-                    orderSide === "buy"
-                      ? "bg-emerald-500 text-slate-950 shadow"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  Buy {selected?.symbol ?? ""}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOrderSide("sell")}
-                  className={`rounded-md py-2 transition ${
-                    orderSide === "sell"
-                      ? "bg-rose-500 text-white shadow"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  Sell {selected?.symbol ?? ""}
-                </button>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] text-slate-400">
-                  <span>Amount (USD)</span>
-                  <span className="tabular-nums">Avail: {fmtUsd(wallet.balance)}</span>
-                </div>
-                <Input
-                  type="number"
-                  min={1}
-                  step="any"
-                  value={orderAmount}
-                  onChange={(e) => setOrderAmount(e.target.value)}
-                  className="h-10 border-slate-800 bg-[#0B0E14] font-mono text-sm text-white"
-                />
-                <div className="grid grid-cols-5 gap-1.5">
-                  {[
-                    { label: "$10", v: 10 },
-                    { label: "$100", v: 100 },
-                    { label: "$500", v: 500 },
-                    { label: "$1k", v: 1000 },
-                    { label: "Max", v: Math.max(0, Math.floor(wallet.balance)) },
-                  ].map((q) => (
-                    <button
-                      key={q.label}
-                      type="button"
-                      onClick={() => setOrderAmount(String(q.v))}
-                      className="rounded border border-slate-800 bg-[#0B0E14] py-1 text-[11px] font-medium text-slate-300 transition hover:border-slate-700 hover:text-white"
+          {/* RIGHT PANEL — Position Replay Sidebar OR Leaderboard Send Card OR Order Ticket */}
+          <aside className="flex min-h-0 flex-col divide-y divide-slate-800/80 overflow-y-auto bg-[#0D1118] h-full">
+            {showingReplayView && activeReplayHolder && selected ? (
+              <div className="flex flex-1 flex-col divide-y divide-slate-800/80">
+                {/* Quick Buy / Sell Action Buttons */}
+                <div className="space-y-3 p-4">
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      size="sm"
+                      onClick={() => handleOrder("buy")}
+                      className="h-9 bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500 hover:text-slate-950 font-semibold"
                     >
-                      {q.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {selected?.kind === "perp" && (
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between text-[11px] text-slate-400">
-                    <span>Leverage</span>
-                    <span className="font-semibold text-indigo-300">{orderLeverage}x</span>
+                      Buy
+                    </Button>
+                    <Button
+                      size="sm"
+                      onClick={() => handleOrder("sell")}
+                      className="h-9 bg-rose-600/35 border border-rose-500/40 text-rose-300 hover:bg-rose-500 hover:text-white font-semibold"
+                    >
+                      Sell
+                    </Button>
                   </div>
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {[2, 5, 10, 20, selected.maxLeverage ?? 25]
-                      .filter((v, i, arr) => arr.indexOf(v) === i)
-                      .map((lev) => (
-                        <button
-                          key={lev}
-                          type="button"
-                          onClick={() => setOrderLeverage(lev)}
-                          className={`rounded border py-1 text-[11px] font-semibold transition ${
-                            orderLeverage === lev
-                              ? "border-indigo-500/60 bg-indigo-500/20 text-indigo-300"
-                              : "border-slate-800 bg-[#0B0E14] text-slate-400"
+
+                  {/* Holder Position Summary Card */}
+                  <div className="rounded-xl border border-slate-800 bg-[#0B0E14] p-3.5 space-y-2.5 tabular-nums">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-[Space_Grotesk] text-lg font-bold text-white">
+                          {formatExactUsd(activeReplayHolder.positionUsd)}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {formatCompactCount(activeReplayHolder.tokenUnits)} {selected.symbol}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div
+                          className={`text-xs font-semibold ${
+                            activeReplayHolder.pnlUsd >= 0 ? "text-emerald-400" : "text-rose-400"
                           }`}
                         >
-                          {lev}x
-                        </button>
+                          {activeReplayHolder.pnlUsd >= 0 ? "+" : ""}
+                          {formatExactUsd(activeReplayHolder.pnlUsd)}
+                        </div>
+                        <div
+                          className={`text-[11px] font-medium ${
+                            activeReplayHolder.roiPct >= 0 ? "text-emerald-400" : "text-rose-400"
+                          }`}
+                        >
+                          {activeReplayHolder.roiPct >= 0 ? "▲ " : "▼ "}
+                          {Math.abs(activeReplayHolder.roiPct).toFixed(2)}%
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between border-t border-slate-800/80 pt-2 text-[11px]">
+                      <div>
+                        <span className="text-slate-500">Avg. entry </span>
+                        <span className="font-semibold text-white">
+                          {formatCompactUsd(activeReplayHolder.avgEntryMcap)} MC
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">Invested </span>
+                        <span className="font-semibold text-white">
+                          {formatExactUsd(activeReplayHolder.investedUsd)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Paginated Transactions (N) */}
+                <div className="flex flex-1 flex-col justify-between p-4">
+                  <div>
+                    <div className="mb-2.5 flex items-center justify-between text-xs">
+                      <span className="font-semibold text-white">
+                        Transactions ({activeReplayHolder.transactions.length})
+                      </span>
+                      <span className="text-[11px] text-slate-400">Min size</span>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {pagedTransactions.map((tx) => (
+                        <div
+                          key={tx.id}
+                          className="flex items-center justify-between gap-2 text-xs tabular-nums"
+                        >
+                          <div>
+                            <span
+                              className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                tx.side === "buy"
+                                  ? "bg-emerald-500/20 text-emerald-400"
+                                  : "bg-rose-500/20 text-rose-400"
+                              }`}
+                            >
+                              {tx.side === "buy" ? "Buy" : "Sell"}
+                            </span>
+                            <div className="mt-0.5 text-[10px] text-slate-500">
+                              {tx.dateLabel}
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div
+                              className={`font-semibold ${
+                                tx.side === "buy" ? "text-emerald-400" : "text-rose-400"
+                              }`}
+                            >
+                              {tx.side === "buy" ? "+" : "-"}
+                              {formatExactUsd(tx.usdAmount)}
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              {formatCompactCount(tx.tokensAmount)} at{" "}
+                              {formatCompactUsd(tx.mcapAtFill)} MC
+                            </div>
+                          </div>
+                        </div>
                       ))}
+                    </div>
                   </div>
-                </div>
-              )}
 
-              {selected && (
-                <div className="space-y-1 rounded-lg border border-slate-800/80 bg-[#0B0E14] p-2.5 text-[11px] tabular-nums">
-                  <div className="flex justify-between text-slate-400">
-                    <span>Estimated size</span>
-                    <span className="font-medium text-slate-200">
-                      {(
-                        ((Number(orderAmount) || 0) *
-                          (selected.kind === "perp" ? orderLeverage : 1)) /
-                        Math.max(1e-9, safeNum(selected.price, 1))
-                      ).toFixed(4)}{" "}
-                      {selected.symbol}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-slate-400">
-                    <span>Est. daily yield</span>
-                    <span className="font-medium text-emerald-400">
-                      ~{safeNum(selected.dailyYieldPct, 1.5).toFixed(2)}% / day
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              <Button
-                className={`h-10 w-full whitespace-nowrap font-semibold ${
-                  orderSide === "buy"
-                    ? "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
-                    : "bg-rose-500 text-white hover:bg-rose-400"
-                }`}
-                onClick={handleOrder}
-              >
-                {orderSide === "buy" ? "Buy" : "Sell"} {selected?.symbol ?? "Asset"}
-              </Button>
-            </div>
-
-            {/* Your Positions */}
-            <div className="space-y-2.5 p-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-white">Your positions</span>
-                <div className="flex items-center gap-1 rounded border border-slate-800 bg-[#0B0E14] p-0.5 text-[10px]">
-                  {(["open", "closed"] as const).map((st) => (
+                  {/* Pagination Footer (< 1 2 3 4 >) */}
+                  <div className="mt-4 flex items-center justify-center gap-1.5 border-t border-slate-800/80 pt-3 text-xs tabular-nums">
                     <button
-                      key={st}
                       type="button"
-                      onClick={() => setPosStatusFilter(st)}
-                      className={`rounded px-2 py-0.5 capitalize ${
-                        posStatusFilter === st
-                          ? "bg-slate-800 text-white"
-                          : "text-slate-400"
-                      }`}
+                      disabled={clampedTxPage <= 1}
+                      onClick={() => setReplayTxPage((p) => Math.max(1, p - 1))}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-35"
                     >
-                      {st}
+                      <ChevronLeft className="h-3.5 w-3.5" />
                     </button>
-                  ))}
+                    {Array.from({ length: totalTxPages }, (_, idx) => idx + 1).map((pg) => (
+                      <button
+                        key={pg}
+                        type="button"
+                        onClick={() => setReplayTxPage(pg)}
+                        className={`h-7 w-7 rounded font-medium transition ${
+                          clampedTxPage === pg
+                            ? "bg-slate-800 text-white"
+                            : "text-slate-400 hover:text-white"
+                        }`}
+                      >
+                        {pg}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      disabled={clampedTxPage >= totalTxPages}
+                      onClick={() => setReplayTxPage((p) => Math.min(totalTxPages, p + 1))}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-35"
+                    >
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
+            ) : showingLeaderboardView && selectedTrader ? (
+              <>
+                <div className="space-y-3 p-4">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-semibold text-white">Send</span>
+                    <div className="inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-[#0B0E14] px-2.5 py-1 text-xs">
+                      <UserProfileAvatar
+                        avatarId={selectedTrader.avatarId}
+                        name={selectedTrader.name}
+                        size={18}
+                      />
+                      <span className="font-medium text-slate-200">
+                        {selectedTrader.name}
+                      </span>
+                    </div>
+                  </div>
 
-              <div className="flex gap-1 text-[11px]">
-                {(["all", "token", "perp"] as const).map((k) => (
+                  <div className="rounded-xl border border-slate-800 bg-[#0B0E14] p-3">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-2xl font-bold text-slate-400">$</span>
+                      <Input
+                        type="number"
+                        min={1}
+                        step="any"
+                        value={sendAmount}
+                        onChange={(e) => setSendAmount(e.target.value)}
+                        placeholder="Enter amount"
+                        className="h-9 border-0 bg-transparent text-right font-mono text-lg font-bold text-white focus-visible:ring-0"
+                      />
+                    </div>
+                    <div className="mt-2 grid grid-cols-4 gap-1.5">
+                      {[10, 50, 100, 500].map((v) => (
+                        <button
+                          key={v}
+                          type="button"
+                          onClick={() => setSendAmount(String(v))}
+                          className="rounded border border-slate-800 bg-[#0F131C] py-1 text-[11px] font-medium text-slate-300 hover:border-slate-700 hover:text-white"
+                        >
+                          ${v}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between rounded-lg border border-slate-800 bg-[#0B0E14] px-3 py-2 text-xs tabular-nums">
+                    <span className="font-medium text-slate-200">$ Cash</span>
+                    <span className="text-slate-400">{fmtUsd(wallet.balance)}</span>
+                  </div>
+
+                  <div className="space-y-1">
+                    <textarea
+                      value={sendNote}
+                      onChange={(e) => setSendNote(e.target.value.slice(0, 200))}
+                      placeholder="Add a note"
+                      rows={3}
+                      className="w-full resize-none rounded-lg border border-slate-800 bg-[#0B0E14] p-2.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500/50 focus:outline-none"
+                    />
+                    <div className="text-right text-[10px] tabular-nums text-slate-500">
+                      {sendNote.length}/200
+                    </div>
+                  </div>
+
+                  <Button
+                    className="h-10 w-full whitespace-nowrap bg-emerald-500 font-semibold text-slate-950 hover:bg-emerald-400"
+                    onClick={handleTipTrader}
+                  >
+                    Send
+                  </Button>
+                </div>
+
+                {selectedTrader.topTrades[0] && (
+                  <div className="space-y-2.5 p-4">
+                    <div className="text-xs font-semibold text-white">
+                      Mirror Top Position
+                    </div>
+                    <div className="rounded-lg border border-slate-800 bg-[#0B0E14] p-3 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+                          <TokenSymbolIcon symbol={selectedTrader.topTrades[0].symbol} size={16} />
+                          {selectedTrader.topTrades[0].symbol}
+                        </span>
+                        <span className="font-semibold text-emerald-400 tabular-nums">
+                          +{selectedTrader.topTrades[0].roiPct.toFixed(1)}%
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-400">
+                        Open live chart &amp; trade {selectedTrader.topTrades[0].symbol} directly.
+                      </p>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="mt-2.5 h-8 w-full border-slate-700 bg-slate-900 text-xs text-slate-100 hover:bg-slate-800"
+                        onClick={() => jumpToMarket(selectedTrader.topTrades[0]!.marketId)}
+                      >
+                        Trade {selectedTrader.topTrades[0].symbol}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              /* Trade Ticket */
+              <div className="space-y-3 p-4">
+                <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-800 bg-[#0B0E14] p-1 text-xs font-semibold">
                   <button
-                    key={k}
                     type="button"
-                    onClick={() => setPosKindFilter(k)}
-                    className={`rounded px-2 py-0.5 capitalize ${
-                      posKindFilter === k
-                        ? "bg-slate-800 text-white"
+                    onClick={() => setOrderSide("buy")}
+                    className={`rounded-md py-2 transition ${
+                      orderSide === "buy"
+                        ? "bg-emerald-500 text-slate-950 shadow"
                         : "text-slate-400 hover:text-slate-200"
                     }`}
                   >
-                    {k === "all" ? "All" : k === "token" ? "Tokens" : "Perps"}
+                    Buy {selected?.symbol ?? ""}
                   </button>
-                ))}
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => setOrderSide("sell")}
+                    className={`rounded-md py-2 transition ${
+                      orderSide === "sell"
+                        ? "bg-rose-500 text-white shadow"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    Sell {selected?.symbol ?? ""}
+                  </button>
+                </div>
 
-              <div className="max-h-[210px] space-y-2 overflow-y-auto">
-                {filteredPositions.length === 0 ? (
-                  <div className="rounded-lg border border-slate-800/70 bg-[#0B0E14] p-4 text-center text-[11px] text-slate-500">
-                    No {posStatusFilter} positions yet. Place a trade above to open one.
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <span>Amount (USD)</span>
+                    <span className="tabular-nums">Avail: {fmtUsd(wallet.balance)}</span>
                   </div>
-                ) : (
-                  filteredPositions.map((pos) => {
-                    const pnl = pos.currentValue - pos.amountUsd;
-                    return (
-                      <div
-                        key={pos.id}
-                        className="rounded-lg border border-slate-800/80 bg-[#0B0E14] p-2.5 text-xs tabular-nums"
+                  <Input
+                    type="number"
+                    min={1}
+                    step="any"
+                    value={orderAmount}
+                    onChange={(e) => setOrderAmount(e.target.value)}
+                    className="h-10 border-slate-800 bg-[#0B0E14] font-mono text-sm text-white"
+                  />
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {[
+                      { label: "$10", v: 10 },
+                      { label: "$100", v: 100 },
+                      { label: "$500", v: 500 },
+                      { label: "$1k", v: 1000 },
+                      { label: "Max", v: Math.max(0, Math.floor(wallet.balance)) },
+                    ].map((q) => (
+                      <button
+                        key={q.label}
+                        type="button"
+                        onClick={() => setOrderAmount(String(q.v))}
+                        className="rounded border border-slate-800 bg-[#0B0E14] py-1 text-[11px] font-medium text-slate-300 transition hover:border-slate-700 hover:text-white"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5">
-                            <span
-                              className={`text-[10px] font-bold uppercase ${
-                                pos.side === "buy" ? "text-emerald-400" : "text-rose-400"
-                              }`}
-                            >
-                              {pos.side}
-                            </span>
-                            <span className="font-semibold text-white">{pos.symbol}</span>
-                            {pos.leverage > 1 && (
-                              <span className="text-[10px] text-indigo-300">
-                                {pos.leverage}x
+                        {q.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {selected?.kind === "perp" && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span>Leverage</span>
+                      <span className="font-semibold text-indigo-300">{orderLeverage}x</span>
+                    </div>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {[2, 5, 10, 20, selected.maxLeverage ?? 25]
+                        .filter((v, i, arr) => arr.indexOf(v) === i)
+                        .map((lev) => (
+                          <button
+                            key={lev}
+                            type="button"
+                            onClick={() => setOrderLeverage(lev)}
+                            className={`rounded border py-1 text-[11px] font-semibold transition ${
+                              orderLeverage === lev
+                                ? "border-indigo-500/60 bg-indigo-500/20 text-indigo-300"
+                                : "border-slate-800 bg-[#0B0E14] text-slate-400"
+                            }`}
+                          >
+                            {lev}x
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+                )}
+
+                {selected && (
+                  <div className="space-y-1 rounded-lg border border-slate-800/80 bg-[#0B0E14] p-2.5 text-[11px] tabular-nums">
+                    <div className="flex justify-between text-slate-400">
+                      <span>Estimated size</span>
+                      <span className="font-medium text-slate-200">
+                        {(
+                          ((Number(orderAmount) || 0) *
+                            (selected.kind === "perp" ? orderLeverage : 1)) /
+                          Math.max(1e-9, safeNum(selected.price, 1))
+                        ).toFixed(4)}{" "}
+                        {selected.symbol}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-slate-400">
+                      <span>Est. daily yield</span>
+                      <span className="font-medium text-emerald-400">
+                        ~{safeNum(selected.dailyYieldPct, 1.5).toFixed(2)}% / day
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                <Button
+                  className={`h-10 w-full whitespace-nowrap font-semibold ${
+                    orderSide === "buy"
+                      ? "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+                      : "bg-rose-500 text-white hover:bg-rose-400"
+                  }`}
+                  onClick={() => handleOrder()}
+                >
+                  {orderSide === "buy" ? "Buy" : "Sell"} {selected?.symbol ?? "Asset"}
+                </Button>
+              </div>
+            )}
+
+            {/* Your Positions */}
+            {!showingReplayView && (
+              <div className="space-y-2.5 p-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-white">Your positions</span>
+                  <div className="flex items-center gap-1 rounded border border-slate-800 bg-[#0B0E14] p-0.5 text-[10px]">
+                    {(["open", "closed"] as const).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setPosStatusFilter(st)}
+                        className={`rounded px-2 py-0.5 capitalize ${
+                          posStatusFilter === st
+                            ? "bg-slate-800 text-white"
+                            : "text-slate-400"
+                        }`}
+                      >
+                        {st}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex gap-1 text-[11px]">
+                  {(["all", "token", "perp"] as const).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setPosKindFilter(k)}
+                      className={`rounded px-2 py-0.5 capitalize ${
+                        posKindFilter === k
+                          ? "bg-slate-800 text-white"
+                          : "text-slate-400 hover:text-slate-200"
+                      }`}
+                    >
+                      {k === "all" ? "All" : k === "token" ? "Tokens" : "Perps"}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="max-h-[200px] space-y-2 overflow-y-auto">
+                  {filteredPositions.length === 0 ? (
+                    <div className="rounded-lg border border-slate-800/70 bg-[#0B0E14] p-4 text-center text-[11px] text-slate-500">
+                      No {posStatusFilter} positions yet.
+                    </div>
+                  ) : (
+                    filteredPositions.map((pos) => {
+                      const pnl = pos.currentValue - pos.amountUsd;
+                      return (
+                        <div
+                          key={pos.id}
+                          className="rounded-lg border border-slate-800/80 bg-[#0B0E14] p-2.5 text-xs tabular-nums"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`text-[10px] font-bold uppercase ${
+                                  pos.side === "buy" ? "text-emerald-400" : "text-rose-400"
+                                }`}
+                              >
+                                {pos.side}
                               </span>
-                            )}
-                            {pos.paused && (
-                              <span className="rounded bg-amber-500/20 px-1 text-[10px] text-amber-300">
-                                Paused
-                              </span>
+                              <TokenSymbolIcon symbol={pos.symbol} size={14} />
+                              <span className="font-semibold text-white">{pos.symbol}</span>
+                              {pos.leverage > 1 && (
+                                <span className="text-[10px] text-indigo-300">
+                                  {pos.leverage}x
+                                </span>
+                              )}
+                              {pos.paused && (
+                                <span className="rounded bg-amber-500/20 px-1 text-[10px] text-amber-300">
+                                  Paused
+                                </span>
+                              )}
+                            </div>
+                            {pos.active && (
+                              <button
+                                type="button"
+                                onClick={() => handleClosePosition(pos.id)}
+                                className="rounded border border-slate-700 px-2 py-0.5 text-[10px] font-medium text-slate-200 hover:bg-slate-800"
+                              >
+                                Close
+                              </button>
                             )}
                           </div>
-                          {pos.active && (
-                            <button
-                              type="button"
-                              onClick={() => handleClosePosition(pos.id)}
-                              className="rounded border border-slate-700 px-2 py-0.5 text-[10px] font-medium text-slate-200 hover:bg-slate-800"
+                          <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
+                            <span>Entry {formatSpotPrice(pos.entryPrice)}</span>
+                            <span className="text-slate-200">{fmtUsd(pos.currentValue)}</span>
+                            <span
+                              className={pnl >= 0 ? "text-emerald-400" : "text-rose-400"}
                             >
-                              Close
-                            </button>
-                          )}
+                              {pnl >= 0 ? "+" : ""}
+                              {fmtUsd(pnl)}
+                            </span>
+                          </div>
                         </div>
-                        <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
-                          <span>Entry {formatSpotPrice(pos.entryPrice)}</span>
-                          <span className="text-slate-200">{fmtUsd(pos.currentValue)}</span>
-                          <span
-                            className={
-                              pnl >= 0 ? "text-emerald-400" : "text-rose-400"
-                            }
-                          >
-                            {pnl >= 0 ? "+" : ""}
-                            {fmtUsd(pnl)}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
+                      );
+                    })
+                  )}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* About Active Asset */}
-            {selected && (
+            {!showingReplayView && !showingLeaderboardView && selected && (
               <div className="space-y-3 p-4 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-white">About {selected.symbol}</span>
@@ -1563,19 +3590,24 @@ function MirrorMarketPage() {
           </aside>
         </div>
 
-        {/* Quiet Bottom Ticker & Legal Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/80 bg-[#0F131C] px-4 py-2 text-[11px] text-slate-400">
+        {/* Bottom Live Ticker & Links */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-800/80 bg-[#0F131C] px-4 py-2 text-[11px] text-slate-400">
           <div className="flex flex-wrap items-center gap-4 tabular-nums">
-            {activeMarkets.slice(0, 5).map((m) => (
+            {activeMarkets.slice(0, 6).map((m) => (
               <button
                 key={m.id}
                 type="button"
-                onClick={() => setSelectedId(m.id)}
+                onClick={() => jumpToMarket(m.id)}
                 className="inline-flex items-center gap-1.5 hover:text-white"
               >
+                <TokenSymbolIcon symbol={m.symbol} size={15} />
                 <span className="font-semibold text-slate-200">{m.symbol}</span>
                 <span>{formatSpotPrice(m.price)}</span>
-                <span className={safeNum(m.pct24h) >= 0 ? "text-emerald-400" : "text-rose-400"}>
+                <span
+                  className={
+                    safeNum(m.pct24h) >= 0 ? "text-emerald-400" : "text-rose-400"
+                  }
+                >
                   {safeNum(m.pct24h) >= 0 ? "+" : ""}
                   {safeNum(m.pct24h).toFixed(1)}%
                 </span>
@@ -1595,6 +3627,132 @@ function MirrorMarketPage() {
               Help
             </Link>
           </div>
+        </div>
+
+        {/* Hideable Right-Corner "Users Trades" Button & Drawer */}
+        <div className="fixed bottom-12 right-4 z-50 flex flex-col items-end gap-2">
+          {!cornerHidden && cornerTradesOpen && (
+            <div className="w-[340px] max-w-[calc(100vw-2rem)] rounded-xl border border-slate-800 bg-[#0F131C]/95 shadow-2xl backdrop-blur-md">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-3 py-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                  <Activity className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>Users Trades ({cornerUserTrades.length})</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCornerTradesOpen(false);
+                      setCornerHidden(true);
+                    }}
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-slate-400 hover:bg-slate-800 hover:text-white"
+                    title="Hide Users Trades button"
+                  >
+                    <EyeOff className="h-3 w-3" />
+                    Hide
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCornerTradesOpen(false)}
+                    className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                    title="Close panel"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="max-h-[280px] divide-y divide-slate-800/60 overflow-y-auto">
+                {cornerUserTrades.map((ut) => (
+                  <button
+                    key={ut.id}
+                    type="button"
+                    onClick={() => {
+                      const mkt = activeMarkets.find((m) => m.id === ut.marketId);
+                      const tr = marketTraders.find((t) => t.id === ut.traderId) ?? marketTraders[0];
+                      if (mkt && tr) {
+                        setSelectedId(mkt.id);
+                        const holdersList = buildTokenHolders(mkt, marketTraders, marketTheses);
+                        const matchH = holdersList.find((h) => h.trader.id === tr.id) ?? holdersList[0];
+                        if (matchH) {
+                          setReplayHolderKey(matchH.id);
+                          setReplayTxPage(1);
+                        }
+                      } else {
+                        jumpToMarket(ut.marketId);
+                      }
+                      setCornerTradesOpen(false);
+                    }}
+                    className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition hover:bg-slate-800/50"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <UserProfileAvatar avatarId={ut.avatarId} name={ut.handle} size={24} />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate font-semibold text-white">@{ut.handle}</span>
+                          <span
+                            className={`rounded px-1 text-[9px] font-bold uppercase ${
+                              ut.side === "buy"
+                                ? "bg-emerald-500/20 text-emerald-400"
+                                : "bg-rose-500/20 text-rose-400"
+                            }`}
+                          >
+                            {ut.side}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1 text-[10px] text-slate-400">
+                          <TokenSymbolIcon symbol={ut.symbol} size={11} />
+                          <span>{ut.symbol}</span>
+                          <span>· {ut.time}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-right tabular-nums">
+                      <div className="font-semibold text-slate-100">
+                        {formatExactUsd(ut.amountUsd)}
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        {formatSpotPrice(ut.price)}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {cornerHidden ? (
+            <button
+              type="button"
+              onClick={() => setCornerHidden(false)}
+              className="flex h-6 w-6 items-center justify-center rounded-full border border-slate-700/80 bg-[#0F131C]/80 text-slate-400 opacity-50 transition hover:opacity-100 hover:text-white"
+              title="Show Users Trades button"
+            >
+              <Eye className="h-3 w-3" />
+            </button>
+          ) : (
+            <div className="inline-flex items-center overflow-hidden rounded-full border border-slate-700/90 bg-[#0F131C]/95 shadow-lg backdrop-blur">
+              <button
+                type="button"
+                onClick={() => setCornerTradesOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-100 transition hover:bg-slate-800/80"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                <span>{cornerTradesOpen ? "Close Trades" : "Users Trades"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCornerTradesOpen(false);
+                  setCornerHidden(true);
+                }}
+                className="border-l border-slate-800 px-2 py-1.5 text-slate-400 transition hover:bg-slate-800/80 hover:text-white"
+                title="Hide Users Trades button"
+              >
+                <EyeOff className="h-3 w-3" />
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
