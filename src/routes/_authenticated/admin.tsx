@@ -122,7 +122,12 @@ const SECTIONS: { group: string; items: { id: string; label: string; icon: any; 
 
 function AdminConsole() {
   useEffect(() => { void loadCloudReviews(); }, []);
-  const flat = SECTIONS.flatMap((g) => g.items);
+  const mirrorMarketName = useStore((s) => s.settings.mirrorMarketName?.trim() || "Mirror Market");
+  const sectionsForUi = SECTIONS.map((g) => ({
+    ...g,
+    items: g.items.map((i) => (i.id === "mirror-market" ? { ...i, label: mirrorMarketName } : i)),
+  }));
+  const flat = sectionsForUi.flatMap((g) => g.items);
   const [active, setActive] = useState(() => {
     if (typeof window !== "undefined") {
       const tab = new URLSearchParams(window.location.search).get("tab");
@@ -149,7 +154,7 @@ function AdminConsole() {
         </div>
         {/* Desktop nav */}
         <nav className="hidden space-y-5 lg:block">
-          {SECTIONS.map((g) => (
+          {sectionsForUi.map((g) => (
             <div key={g.group}>
               <div className="px-2 pb-1.5 text-[10px] uppercase tracking-widest text-muted-foreground">{g.group}</div>
               <div className="space-y-1">
@@ -464,6 +469,10 @@ function ServiceAccessButton({ user }: { user: User }) {
           {ALL_SERVICE_KEYS.map((svc) => {
             const enabled = !disabledSet.has(svc.key);
             const connected = isConnected(svc.key);
+            const svcLabel =
+              svc.key === "anotherMarket"
+                ? useStore.getState().settings.mirrorMarketName?.trim() || svc.label
+                : svc.label;
             return (
               <label
                 key={svc.key}
@@ -471,7 +480,7 @@ function ServiceAccessButton({ user }: { user: User }) {
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5 font-medium">
-                    <span>{svc.label}</span>
+                    <span>{svcLabel}</span>
                     {connected && (
                       <Badge variant="outline" className="border-primary/40 bg-primary/10 px-1.5 py-0 text-[10px] text-primary">
                         Connected
@@ -491,7 +500,7 @@ function ServiceAccessButton({ user }: { user: User }) {
                   checked={enabled}
                   onCheckedChange={(v) => {
                     setUserServiceAccess(user.id, svc.key, v, reason);
-                    toast.success(`${svc.label} ${v ? "enabled" : "blocked"} for ${user.fullName}`);
+                    toast.success(`${svcLabel} ${v ? "enabled" : "blocked"} for ${user.fullName}`);
                   }}
                 />
               </label>
@@ -617,7 +626,7 @@ function UserInvestmentsInspector({
     },
     {
       key: "anotherMarket",
-      label: "Mirror Market",
+      label: useStore.getState().settings.mirrorMarketName?.trim() || "Mirror Market",
       total: marketPositions.length,
       active: marketPositions.filter((p) => p.active).length,
     },
@@ -949,14 +958,14 @@ function UserInvestmentsInspector({
                 <div className="space-y-1.5">
                   {renderSectionHeader(
                     "anotherMarket",
-                    "Mirror Market",
+                    useStore.getState().settings.mirrorMarketName?.trim() || "Mirror Market",
                     marketPositions.length,
                     marketPositions.filter((p) => p.active).length,
                   )}
                   {(serviceTab !== "all" || openGroups.anotherMarket) &&
                     (marketPositions.length === 0 ? (
                       <div className="px-2 py-2 text-muted-foreground">
-                        No Mirror Market positions for this member.
+                        No {useStore.getState().settings.mirrorMarketName?.trim() || "Mirror Market"} positions for this member.
                       </div>
                     ) : (
                       marketPositions.map((p) => {
@@ -3625,7 +3634,9 @@ function MirrorMarketAdminTab() {
   const marketTraders = useStore((s) => s.marketTraders) ?? [];
   const users = useStore((s) => s.users);
   const mirrorThesisLocked = useStore((s) => !!s.settings.mirrorThesisLocked);
+  const mirrorMarketName = useStore((s) => s.settings.mirrorMarketName?.trim() || "Mirror Market");
   const setMirrorThesisLocked = useStore((s) => s.setMirrorThesisLocked);
+  const setMirrorMarketName = useStore((s) => s.setMirrorMarketName);
   const upsertMarketService = useStore((s) => s.upsertMarketService);
   const deleteMarketService = useStore((s) => s.deleteMarketService);
   const generateMarketServices = useStore((s) => s.generateMarketServices);
@@ -3635,6 +3646,10 @@ function MirrorMarketAdminTab() {
   const adminAdjustAnotherMarketPnl = useStore((s) => s.adminAdjustAnotherMarketPnl);
   const adminCloseAnotherMarketPosition = useStore((s) => s.adminCloseAnotherMarketPosition);
   const setUserServiceAccess = useStore((s) => s.setUserServiceAccess);
+  const [nameDraft, setNameDraft] = useState(mirrorMarketName);
+  useEffect(() => {
+    setNameDraft(mirrorMarketName);
+  }, [mirrorMarketName]);
 
   const blankForm = (): MarketServiceItem => ({
     id: "",
@@ -3714,7 +3729,7 @@ function MirrorMarketAdminTab() {
       dailyYieldPct: Number(form.dailyYieldPct) || 0,
       maxLeverage: Math.max(1, Number(form.maxLeverage) || 1),
     });
-    toast.success(editingId ? `Updated ${sym}` : `Added ${sym} to Mirror Market`);
+    toast.success(editingId ? `Updated ${sym}` : `Added ${sym} to ${mirrorMarketName}`);
     setEditingId(null);
     setForm(blankForm());
   };
@@ -3722,6 +3737,13 @@ function MirrorMarketAdminTab() {
   const startEdit = (m: MarketServiceItem) => {
     setEditingId(m.id);
     setForm({ ...m });
+  };
+
+  const saveName = () => {
+    const cleaned = nameDraft.trim() || "Mirror Market";
+    setMirrorMarketName(cleaned);
+    setNameDraft(cleaned);
+    toast.success(`Menu & website label updated to "${cleaned}"`);
   };
 
   return (
@@ -3745,6 +3767,55 @@ function MirrorMarketAdminTab() {
         </Card>
       </div>
 
+      {/* Menu & Website Name Editor */}
+      <Card className="glass-card p-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-[220px] flex-1">
+            <Label htmlFor="mirror-market-name-input" className="text-xs font-semibold">
+              Menu &amp; Website Name
+            </Label>
+            <p className="mb-2 text-xs text-muted-foreground">
+              Rename &ldquo;Mirror Market&rdquo; across the sidebar menu, Admin dashboard, member pages, and page title.
+            </p>
+            <Input
+              id="mirror-market-name-input"
+              value={nameDraft}
+              onChange={(e) => setNameDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  saveName();
+                }
+              }}
+              placeholder="e.g. Pulse Exchange"
+              className="max-w-sm"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setNameDraft("Mirror Market");
+                setMirrorMarketName("Mirror Market");
+                toast.success('Reset menu & website name to "Mirror Market"');
+              }}
+            >
+              Reset
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className="gradient-primary text-primary-foreground"
+              onClick={saveName}
+            >
+              Save Name
+            </Button>
+          </div>
+        </div>
+      </Card>
+
       {/* Thesis Lock & One-Click Ecosystem Generator */}
       <Card className="glass-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -3754,23 +3825,23 @@ function MirrorMarketAdminTab() {
             </div>
             <div>
               <div className="flex items-center gap-2 font-semibold">
-                <span>Lock Mirror Market Thesis</span>
+                <span>Lock {mirrorMarketName} Thesis</span>
                 <Badge variant={mirrorThesisLocked ? "destructive" : "secondary"} className="text-[10px]">
                   {mirrorThesisLocked ? "Locked (Padlock Screen)" : "Unlocked"}
                 </Badge>
               </div>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                When locked, clicking the Thesis tab in Mirror Market shows a blank dark screen with a padlock and blocks viewing or posting theses.
+                When locked, clicking the Thesis tab in {mirrorMarketName} shows a blank dark screen with a padlock and blocks viewing or posting theses.
               </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <Switch
-              aria-label="Lock Mirror Market Thesis"
+              aria-label={`Lock ${mirrorMarketName} Thesis`}
               checked={mirrorThesisLocked}
               onCheckedChange={(checked) => {
                 setMirrorThesisLocked(checked);
-                toast.success(checked ? "Mirror Market Thesis locked with padlock screen" : "Mirror Market Thesis unlocked");
+                toast.success(checked ? `${mirrorMarketName} Thesis locked with padlock screen` : `${mirrorMarketName} Thesis unlocked`);
               }}
             />
             <Button
@@ -3810,10 +3881,10 @@ function MirrorMarketAdminTab() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="font-semibold">
-              {editingId ? `Edit Market — ${form.symbol}` : "Add Market / Token / Perp to Mirror Market"}
+              {editingId ? `Edit Market — ${form.symbol}` : `Add Market / Token / Perp to ${mirrorMarketName}`}
             </div>
             <div className="text-xs text-muted-foreground">
-              Add new tokens or perpetual pairs visible to members on the VIET AI Mirror Market terminal.
+              Add new tokens or perpetual pairs visible to members on the VIET AI {mirrorMarketName} terminal.
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -4035,7 +4106,7 @@ function MirrorMarketAdminTab() {
                   variant="outline"
                   className="text-destructive"
                   onClick={() => {
-                    if (!window.confirm(`Delete ${m.symbol} from Mirror Market?`)) return;
+                    if (!window.confirm(`Delete ${m.symbol} from ${mirrorMarketName}?`)) return;
                     deleteMarketService(m.id);
                     toast.success(`Deleted ${m.symbol}`);
                   }}
@@ -4051,14 +4122,14 @@ function MirrorMarketAdminTab() {
       {/* Active Member Positions & Controls */}
       <Card className="glass-card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="font-semibold">Member Activity &amp; Positions — Mirror Market</div>
+          <div className="font-semibold">Member Activity &amp; Positions — {mirrorMarketName}</div>
           <span className="text-xs tabular-nums text-muted-foreground">
             {openPositions.length} open · {marketPositions.length} total
           </span>
         </div>
         {marketPositions.length === 0 ? (
           <div className="py-6 text-center text-sm text-muted-foreground">
-            No member positions opened on Mirror Market yet.
+            No member positions opened on {mirrorMarketName} yet.
           </div>
         ) : (
           <div className="space-y-2">
@@ -4155,7 +4226,7 @@ function MirrorMarketAdminTab() {
                         }`}
                         onClick={() => {
                           setUserServiceAccess(u.id, "anotherMarket", isBlocked);
-                          toast.success(`Mirror Market ${isBlocked ? "unblocked" : "blocked"} for ${u.fullName}`);
+                          toast.success(`${mirrorMarketName} ${isBlocked ? "unblocked" : "blocked"} for ${u.fullName}`);
                         }}
                       >
                         {isBlocked ? "Unblock User" : "Block User"}
@@ -4173,9 +4244,9 @@ function MirrorMarketAdminTab() {
       <Card className="glass-card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div className="font-semibold">Member Access — Mirror Market</div>
+            <div className="font-semibold">Member Access — {mirrorMarketName}</div>
             <div className="text-xs text-muted-foreground">
-              See which members use Mirror Market and block or restore their access anytime.
+              See which members use {mirrorMarketName} and block or restore their access anytime.
             </div>
           </div>
           <Input
@@ -4222,10 +4293,10 @@ function MirrorMarketAdminTab() {
                     }`}
                     onClick={() => {
                       setUserServiceAccess(u.id, "anotherMarket", isBlocked);
-                      toast.success(`Mirror Market ${isBlocked ? "unblocked" : "blocked"} for ${u.fullName}`);
+                      toast.success(`${mirrorMarketName} ${isBlocked ? "unblocked" : "blocked"} for ${u.fullName}`);
                     }}
                   >
-                    {isBlocked ? "Unblock Mirror Market" : "Block Mirror Market"}
+                    {isBlocked ? `Unblock ${mirrorMarketName}` : `Block ${mirrorMarketName}`}
                   </Button>
                 </div>
               );

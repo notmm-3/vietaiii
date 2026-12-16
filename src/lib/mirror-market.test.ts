@@ -104,11 +104,13 @@ describe("Mirror Market catalog, leaderboard, and live simulation", () => {
     }
   });
 
-  it("assigns unique non-repeating avatars across leaderboard traders and generates full ecosystem batches", () => {
+  it("assigns unique non-repeating avatars mixed with realistic portraits and generates full ecosystem batches", () => {
     const initial = useStore.getState().marketTraders;
-    expect(initial.length).toBeGreaterThanOrEqual(15);
+    expect(initial.length).toBeGreaterThanOrEqual(34);
     const initialAvatars = initial.map((t) => t.avatarId);
     expect(new Set(initialAvatars).size).toBe(initialAvatars.length);
+    expect(initialAvatars.some((id) => id.startsWith("face-"))).toBe(true);
+    expect(initialAvatars.some((id) => !id.startsWith("face-"))).toBe(true);
 
     const beforeMkts = useStore.getState().marketServices.length;
     const beforeSwaps = useStore.getState().marketSwaps.length;
@@ -209,7 +211,7 @@ describe("Mirror Market catalog, leaderboard, and live simulation", () => {
     expect(newcomer!.following).toBeLessThan(100);
   });
 
-  it("enforces admin thesis lock and excludes currentUserId from localStorage persistence", async () => {
+  it("enforces admin thesis lock, allows renaming menu label, and excludes currentUserId from localStorage persistence", async () => {
     const { partializePersistedState } = await import("./store");
     useStore.getState().setMirrorThesisLocked(true);
     const lockedRes = useStore.getState().postAnotherMarketThesis("am-montra", "bullish", "Blocked thesis");
@@ -219,6 +221,11 @@ describe("Mirror Market catalog, leaderboard, and live simulation", () => {
     useStore.getState().setMirrorThesisLocked(false);
     const unlockedRes = useStore.getState().postAnotherMarketThesis("am-montra", "bullish", "Open thesis note");
     expect(unlockedRes.ok).toBe(true);
+
+    useStore.getState().setMirrorMarketName("Pulse Exchange");
+    expect(useStore.getState().settings.mirrorMarketName).toBe("Pulse Exchange");
+    useStore.getState().setMirrorMarketName("   ");
+    expect(useStore.getState().settings.mirrorMarketName).toBe("Mirror Market");
 
     const persistedSlice = partializePersistedState(useStore.getState()) as Record<string, unknown>;
     expect("currentUserId" in persistedSlice).toBe(false);

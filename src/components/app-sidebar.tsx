@@ -112,6 +112,7 @@ export function AppSidebar() {
   const navigate = useNavigate();
   const { currentUser, logout, impersonatorId, exitImpersonation } = useStore();
   const featureEnabled = useStore((s) => s.featureEnabled);
+  const mirrorMarketName = useStore((s) => s.settings.mirrorMarketName?.trim() || "Mirror Market");
   const user = currentUser();
   const isAdmin = user?.role === "admin";
   /** Navigate and, on phones, close the drawer so the chosen page is visible immediately. */
@@ -191,29 +192,30 @@ export function AppSidebar() {
               <SidebarMenu>
                 {items.map((item) => {
                   const active = pathname === item.url;
+                  const displayTitle = item.url === "/mirror-market" ? mirrorMarketName : item.title;
                   return (
                     <SidebarMenuItem key={item.title}>
                       <SidebarMenuButton
                         isActive={active}
                         className={SUBMENUS[item.url] && !collapsed ? "pr-7" : undefined}
-                        title={item.title}
+                        title={displayTitle}
                         onClick={() => go(item.url)}
                       >
                         <item.icon className="h-4 w-4" />
-                        {!collapsed && <span className="flex-1">{item.title}</span>}
+                        {!collapsed && <span className="flex-1">{displayTitle}</span>}
                         {!collapsed && badgeFor(item) && (
                           <Badge className={`ml-auto h-5 gradient-primary text-primary-foreground text-[10px] px-2${badgeData?.glitter ? " tag-glitter" : ""}`}>{badgeFor(item)}</Badge>
                         )}
                       </SidebarMenuButton>
                       {SUBMENUS[item.url] && flyout && (
-                        <button type="button" aria-label={`Open ${item.title} menu`} onClick={() => setPanel((p) => p === item.url ? null : item.url)}
+                        <button type="button" aria-label={`Open ${displayTitle} menu`} onClick={() => setPanel((p) => p === item.url ? null : item.url)}
                           className="absolute right-1 top-1.5 flex h-5 w-5 items-center justify-center rounded-md text-sidebar-foreground hover:bg-sidebar-accent">
                           <ChevronRight className={`h-4 w-4 transition-transform ${panel === item.url ? "rotate-180" : ""}`} />
                         </button>
                       )}
                       {SUBMENUS[item.url] && !collapsed && !flyout && (
                         <>
-                          <button type="button" aria-label={`Expand ${item.title} menu`} onClick={() => setPanel((p) => p === item.url ? null : item.url)}
+                          <button type="button" aria-label={`Expand ${displayTitle} menu`} onClick={() => setPanel((p) => p === item.url ? null : item.url)}
                             className="absolute right-1 top-1.5 flex h-5 w-5 items-center justify-center rounded-md text-sidebar-foreground hover:bg-sidebar-accent">
                             <ChevronRight className={`h-4 w-4 transition-transform ${panel === item.url ? "rotate-90" : ""}`} />
                           </button>

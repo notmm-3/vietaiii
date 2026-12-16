@@ -182,8 +182,8 @@ function buildCandles(
   market: MarketServiceItem,
   tf: ChartTimeframe | ReplayRange,
   range: ChartRange | ReplayRange,
+  count = 120,
 ): Candle[] {
-  const count = 42;
   let seed = 17;
   const key = `${market.id ?? "mkt"}-${tf}-${range}`;
   for (let i = 0; i < key.length; i++) {
@@ -383,12 +383,19 @@ function MirrorMarketPage() {
     bonus: 0,
   };
   const mirrorThesisLocked = useStore((s) => !!s.settings.mirrorThesisLocked);
+  const mirrorMarketName = useStore((s) => s.settings.mirrorMarketName?.trim() || "Mirror Market");
   const rawMarketServices = useStore((s) => s.marketServices);
   const rawPositions = useStore((s) => s.marketPositions);
   const rawMarketSwaps = useStore((s) => s.marketSwaps);
   const rawMarketTheses = useStore((s) => s.marketTheses);
   const rawMarketClans = useStore((s) => s.marketClans);
   const rawMarketTraders = useStore((s) => s.marketTraders);
+
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.title = `${mirrorMarketName} — VIET AI`;
+    }
+  }, [mirrorMarketName]);
 
   const marketServices = useMemo(
     () =>
@@ -474,14 +481,16 @@ function MirrorMarketPage() {
     };
   }, [tick]);
 
-  // Mobile landscape mode detection + safe native orientation lock attempt
+  // Mobile portrait & landscape mode detection + safe native orientation lock attempt
   const [isPortraitMobile, setIsPortraitMobile] = useState(false);
+  const [isSmallLandscape, setIsSmallLandscape] = useState(false);
   const [forceLandscape, setForceLandscape] = useState(true);
   useEffect(() => {
     const check = () => {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       setIsPortraitMobile(vw < 768 && vh > vw);
+      setIsSmallLandscape(vw > vh && (vw < 1024 || vh < 620));
     };
     check();
     window.addEventListener("resize", check);
@@ -555,6 +564,12 @@ function MirrorMarketPage() {
   const [chartMode, setChartMode] = useState<ChartMode>("mcap");
   const [showIndicators, setShowIndicators] = useState(true);
   const [hoverCandleIdx, setHoverCandleIdx] = useState<number | null>(null);
+  const [hoverChartYNorm, setHoverChartYNorm] = useState<number | null>(null);
+  const [visibleCandleCount, setVisibleCandleCount] = useState(42);
+  const [chartPanOffset, setChartPanOffset] = useState(0);
+  const [yZoomFactor, setYZoomFactor] = useState(1);
+  const [chartHeightPx, setChartHeightPx] = useState(290);
+  const [isDraggingChart, setIsDraggingChart] = useState(false);
 
   const [activityTab, setActivityTab] = useState<ActivityTab>("holders");
   const [thesisOnly, setThesisOnly] = useState(false);
@@ -570,16 +585,25 @@ function MirrorMarketPage() {
   const [replayTxPage, setReplayTxPage] = useState(1);
   const [replayHoverIdx, setReplayHoverIdx] = useState<number | null>(null);
 
-  // Adjustable bottom Holders / Swaps / Thesis panel with synchronized chart resizing
+  // Scrollable center view + adjustable Chart Height & bottom Holders / Swaps / Thesis panel
+  const centerChartScrollRef = useRef<HTMLDivElement>(null);
   const chartStageRef = useRef<HTMLDivElement>(null);
   const chartSvgWrapRef = useRef<HTMLDivElement>(null);
+  const chartSvgRef = useRef<SVGSVGElement>(null);
   const [chartBoxSize, setChartBoxSize] = useState<{ width: number; height: number }>({
     width: 800,
     height: 290,
   });
   const [activityPanelHeight, setActivityPanelHeight] = useState<number>(255);
   const [hasUserResizedPanel, setHasUserResizedPanel] = useState(false);
+  const [hasUserResizedChart, setHasUserResizedChart] = useState(false);
   const [isResizingPanel, setIsResizingPanel] = useState(false);
+
+  useEffect(() => {
+    setChartPanOffset(0);
+    setHoverCandleIdx(null);
+    setHoverChartYNorm(null);
+  }, [selected?.id, timeframe, chartRange]);
 
   useEffect(() => {
     const el = chartStageRef.current;
@@ -587,10 +611,14 @@ function MirrorMarketPage() {
     const syncBounds = () => {
       const stageH = el.clientHeight;
       if (stageH <= 0) return;
-      const maxH = Math.max(180, stageH - 135);
+      const compact = isSmallLandscape || (isPortraitMobile && forceLandscape);
+      const maxH = Math.max(150, stageH - (compact ? 110 : 135));
+      if (!hasUserResizedChart) {
+        setChartHeightPx(compact ? Math.max(155, Math.min(230, Math.round(stageH * 0.5))) : Math.max(240, Math.min(340, Math.round(stageH * 0.54))));
+      }
       setActivityPanelHeight((prev) => {
         if (!hasUserResizedPanel) {
-          return Math.max(180, Math.min(maxH, stageH - 330));
+          return compact ? Math.max(130, Math.min(maxH, stageH - 180)) : Math.max(180, Math.min(maxH, stageH - 330));
         }
         return Math.max(54, Math.min(maxH, prev));
       });
@@ -600,7 +628,7 @@ function MirrorMarketPage() {
     const ro = new ResizeObserver(syncBounds);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [hasUserResizedPanel, selected?.id]);
+  }, [hasUserResizedPanel, hasUserResizedChart, selected?.id, isSmallLandscape, isPortraitMobile, forceLandscape]);
 
   useEffect(() => {
     const wrap = chartSvgWrapRef.current;
@@ -617,35 +645,35 @@ function MirrorMarketPage() {
     const ro = new ResizeObserver(updateChartBox);
     ro.observe(wrap);
     return () => ro.disconnect();
-  }, [selected?.id, leftTab, replayHolderKey]);
+  }, [selected?.id, leftTab, replayHolderKey, chartHeightPx]);
 
-  const adjustPanelHeight = (deltaPx: number) => {
-    const stageH = chartStageRef.current?.clientHeight ?? 600;
-    const maxH = Math.max(180, stageH - 135);
-    setHasUserResizedPanel(true);
-    setActivityPanelHeight((prev) => Math.round(Math.max(54, Math.min(maxH, prev + deltaPx))));
+  const adjustChartHeight = (deltaPx: number) => {
+    setHasUserResizedChart(true);
+    setChartHeightPx((prev) => {
+      const next = Math.round(Math.max(145, Math.min(640, prev + deltaPx)));
+      if (deltaPx > 0 && centerChartScrollRef.current) {
+        centerChartScrollRef.current.scrollTop += Math.round(deltaPx * 0.6);
+      }
+      return next;
+    });
   };
 
-  const togglePanelExpand = () => {
-    const stageH = chartStageRef.current?.clientHeight ?? 600;
-    const maxH = Math.max(180, stageH - 135);
-    const defaultH = Math.max(180, Math.min(maxH, stageH - 330));
-    setHasUserResizedPanel(true);
-    setActivityPanelHeight((prev) => (prev > defaultH + 40 ? defaultH : maxH));
-  };
-
-  const startPanelDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+  const startChartHeightDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     const startY = e.clientY;
-    const startH = activityPanelHeight;
-    const stageH = chartStageRef.current?.clientHeight ?? 600;
-    const maxH = Math.max(180, stageH - 135);
-    setHasUserResizedPanel(true);
+    const startH = chartHeightPx;
+    let lastClientY = startY;
+    setHasUserResizedChart(true);
     setIsResizingPanel(true);
 
     const onMove = (ev: PointerEvent) => {
-      const nextH = Math.round(Math.max(54, Math.min(maxH, startH + (startY - ev.clientY))));
-      setActivityPanelHeight(nextH);
+      const dy = ev.clientY - lastClientY;
+      lastClientY = ev.clientY;
+      const nextH = Math.round(Math.max(145, Math.min(640, startH + (ev.clientY - startY))));
+      setChartHeightPx(nextH);
+      if (dy > 0 && centerChartScrollRef.current) {
+        centerChartScrollRef.current.scrollTop += Math.round(dy * 0.45);
+      }
     };
     const onUp = () => {
       setIsResizingPanel(false);
@@ -656,6 +684,63 @@ function MirrorMarketPage() {
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onUp);
+  };
+
+  const adjustPanelHeight = (deltaPx: number) => {
+    const stageH = chartStageRef.current?.clientHeight ?? 600;
+    const maxH = Math.max(180, stageH - 120);
+    setHasUserResizedPanel(true);
+    setActivityPanelHeight((prev) => Math.round(Math.max(54, Math.min(maxH, prev + deltaPx))));
+    if (deltaPx > 0 && centerChartScrollRef.current) {
+      centerChartScrollRef.current.scrollTop += Math.round(deltaPx * 0.5);
+    }
+  };
+
+  const togglePanelExpand = () => {
+    const stageH = chartStageRef.current?.clientHeight ?? 600;
+    const maxH = Math.max(180, stageH - 120);
+    const defaultH = Math.max(180, Math.min(maxH, stageH - 330));
+    setHasUserResizedPanel(true);
+    setActivityPanelHeight((prev) => (prev > defaultH + 40 ? defaultH : maxH));
+  };
+
+  const startPanelDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = activityPanelHeight;
+    let lastClientY = startY;
+    const stageH = chartStageRef.current?.clientHeight ?? 600;
+    const maxH = Math.max(180, stageH - 120);
+    setHasUserResizedPanel(true);
+    setIsResizingPanel(true);
+
+    const onMove = (ev: PointerEvent) => {
+      const dy = lastClientY - ev.clientY;
+      lastClientY = ev.clientY;
+      const nextH = Math.round(Math.max(54, Math.min(maxH, startH + (startY - ev.clientY))));
+      setActivityPanelHeight(nextH);
+      // Push Pair Header + Chart Toolbar above the chart upward as panel expands upward
+      if (dy > 0 && centerChartScrollRef.current) {
+        centerChartScrollRef.current.scrollTop += Math.round(dy * 0.45);
+      }
+    };
+    const onUp = () => {
+      setIsResizingPanel(false);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
+
+  const resetChartView = () => {
+    setVisibleCandleCount(42);
+    setChartPanOffset(0);
+    setYZoomFactor(1);
+    setHoverCandleIdx(null);
+    setHoverChartYNorm(null);
   };
 
   // Right-corner hideable "Users Trades" floating button + panel
@@ -823,12 +908,23 @@ function MirrorMarketPage() {
   }, [marketSwaps, marketTraders]);
 
   const candles = useMemo(
-    () => (selected ? buildCandles(selected, timeframe, chartRange) : []),
+    () => (selected ? buildCandles(selected, timeframe, chartRange, 120) : []),
     [selected, timeframe, chartRange],
   );
 
+  const clampedPan = Math.max(
+    0,
+    Math.min(chartPanOffset, Math.max(0, candles.length - visibleCandleCount)),
+  );
+  const candleEndIdx = candles.length - clampedPan;
+  const candleStartIdx = Math.max(0, candleEndIdx - visibleCandleCount);
+  const visibleCandles = useMemo(
+    () => candles.slice(candleStartIdx, candleEndIdx),
+    [candles, candleStartIdx, candleEndIdx],
+  );
+
   const replayCandles = useMemo(
-    () => (selected ? buildCandles(selected, replayRange, replayRange) : []),
+    () => (selected ? buildCandles(selected, replayRange, replayRange, 42) : []),
     [selected, replayRange],
   );
 
@@ -962,31 +1058,40 @@ function MirrorMarketPage() {
   };
 
   const activeCandle =
-    hoverCandleIdx !== null ? candles[hoverCandleIdx] : candles[candles.length - 1];
+    hoverCandleIdx !== null
+      ? visibleCandles[hoverCandleIdx] ?? visibleCandles[visibleCandles.length - 1]
+      : visibleCandles[visibleCandles.length - 1];
 
   const chartStats = useMemo(() => {
-    if (!candles.length || !selected) return null;
+    if (!candles.length || !visibleCandles.length || !selected) return null;
     const factor =
       chartMode === "mcap"
         ? safeNum(selected.mcap, 1_000_000) / Math.max(1e-9, safeNum(selected.price, 1))
         : 1;
-    const highs = candles.map((c) => c.high * factor);
-    const lows = candles.map((c) => c.low * factor);
-    const maxP = Math.max(...highs);
-    const minP = Math.min(...lows);
-    const span = Math.max(1e-9, maxP - minP);
-    const maxVol = Math.max(...candles.map((c) => c.volume), 1);
-
-    const ema9: number[] = [];
-    const ema21: number[] = [];
+    const fullEma9: number[] = [];
+    const fullEma21: number[] = [];
     candles.forEach((c, i) => {
       const val = c.close * factor;
-      ema9.push(i === 0 ? val : ema9[i - 1]! * 0.8 + val * 0.2);
-      ema21.push(i === 0 ? val : ema21[i - 1]! * 0.909 + val * 0.091);
+      fullEma9.push(i === 0 ? val : fullEma9[i - 1]! * 0.8 + val * 0.2);
+      fullEma21.push(i === 0 ? val : fullEma21[i - 1]! * 0.909 + val * 0.091);
     });
+    const ema9 = fullEma9.slice(candleStartIdx, candleEndIdx);
+    const ema21 = fullEma21.slice(candleStartIdx, candleEndIdx);
+
+    const highs = visibleCandles.map((c) => c.high * factor);
+    const lows = visibleCandles.map((c) => c.low * factor);
+    const rawMaxP = Math.max(...highs);
+    const rawMinP = Math.min(...lows);
+    const rawMid = (rawMaxP + rawMinP) / 2;
+    const rawSpan = Math.max(1e-9, rawMaxP - rawMinP);
+    const scaledHalf = rawSpan / (2 * Math.max(0.45, Math.min(2.6, yZoomFactor)));
+    const maxP = rawMid + scaledHalf;
+    const minP = Math.max(1e-9, rawMid - scaledHalf);
+    const span = Math.max(1e-9, maxP - minP);
+    const maxVol = Math.max(...visibleCandles.map((c) => c.volume), 1);
 
     return { factor, maxP, minP, span, maxVol, ema9, ema21 };
-  }, [candles, selected, chartMode]);
+  }, [candles, visibleCandles, candleStartIdx, candleEndIdx, yZoomFactor, selected, chartMode]);
 
   const replayChartStats = useMemo(() => {
     if (!replayCandles.length || !selected) return null;
@@ -1035,12 +1140,13 @@ function MirrorMarketPage() {
   if (!user) {
     return (
       <div className="flex min-h-[320px] items-center justify-center text-sm text-muted-foreground">
-        Loading Mirror Market…
+        Loading {mirrorMarketName}…
       </div>
     );
   }
 
   const landscapeActive = isPortraitMobile && forceLandscape;
+  const compactLandscape = landscapeActive || isSmallLandscape;
   const showingReplayView = !!activeReplayHolder && !!selected;
   const showingLeaderboardView = !showingReplayView && leftTab === "leaderboard" && !!selectedTrader;
 
@@ -1061,13 +1167,15 @@ function MirrorMarketPage() {
       className={
         landscapeActive
           ? "fixed left-1/2 top-1/2 z-50 flex h-[100vw] w-[100vh] -translate-x-1/2 -translate-y-1/2 rotate-90 flex-col overflow-hidden bg-[#0B0E14] text-slate-100"
-          : "-mx-3 -my-4 md:-m-6 flex flex-col min-h-[calc(100vh-4rem)] lg:h-[calc(100vh-4rem)] bg-[#0B0E14] text-slate-100"
+          : isSmallLandscape
+            ? "-mx-3 -my-4 md:-m-6 flex flex-col h-[calc(100vh-3.5rem)] lg:h-[calc(100vh-4rem)] overflow-hidden bg-[#0B0E14] text-slate-100"
+            : "-mx-3 -my-4 md:-m-6 flex flex-col min-h-[calc(100vh-4rem)] lg:h-[calc(100vh-4rem)] bg-[#0B0E14] text-slate-100"
       }
     >
       {!access.allowed && (
         <div className="border-b border-rose-500/30 bg-[#120D13] px-4 py-2">
           <ServiceRestrictedBanner
-            serviceLabel="Mirror Market"
+            serviceLabel={mirrorMarketName}
             reason={access.reason}
             onOpenPopup={() => setRestrictedOpen(true)}
           />
@@ -1077,12 +1185,16 @@ function MirrorMarketPage() {
       {/* Full-Bleed Dark Trading Terminal Shell */}
       <div className="relative flex flex-1 min-h-0 flex-col bg-[#0B0E14]">
         {/* Top Terminal Bar */}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 bg-[#0F131C] px-4 py-2">
+        <div
+          className={`flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 bg-[#0F131C] ${
+            compactLandscape ? "px-2.5 py-1" : "px-4 py-2"
+          }`}
+        >
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
             <div className="flex items-center gap-2 shrink-0">
               <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold tracking-wide text-emerald-400">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Mirror Market
+                {mirrorMarketName}
               </span>
               <button
                 type="button"
@@ -1114,7 +1226,7 @@ function MirrorMarketPage() {
               </button>
             </div>
 
-            <div className="relative min-w-[160px] flex-1 max-w-md mx-auto">
+            <div className="relative min-w-[140px] flex-1 max-w-md mx-auto">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <Input
                 ref={searchRef}
@@ -1190,10 +1302,12 @@ function MirrorMarketPage() {
         <div
           className={`grid flex-1 min-h-0 gap-0 ${
             landscapeActive
-              ? "grid-cols-[235px_minmax(0,1fr)_270px] divide-x divide-y-0 overflow-hidden"
-              : splitLayout === "right"
-                ? "divide-y divide-slate-800/80 lg:divide-x lg:divide-y-0 lg:overflow-hidden lg:grid-cols-[300px_minmax(0,1fr)_360px]"
-                : "divide-y divide-slate-800/80 lg:divide-x lg:divide-y-0 lg:overflow-hidden lg:grid-cols-[285px_minmax(0,1fr)_330px]"
+              ? "grid-cols-[215px_minmax(0,1fr)_240px] divide-x divide-y-0 overflow-hidden"
+              : isSmallLandscape
+                ? "grid-cols-[225px_minmax(0,1fr)_250px] divide-x divide-y-0 overflow-hidden"
+                : splitLayout === "right"
+                  ? "divide-y divide-slate-800/80 lg:divide-x lg:divide-y-0 lg:overflow-hidden lg:grid-cols-[300px_minmax(0,1fr)_360px]"
+                  : "divide-y divide-slate-800/80 lg:divide-x lg:divide-y-0 lg:overflow-hidden lg:grid-cols-[285px_minmax(0,1fr)_330px]"
           }`}
         >
           {/* LEFT PANEL — Tokens / Perps / Leaderboard / Feed */}
@@ -2399,11 +2513,18 @@ function MirrorMarketPage() {
                 </div>
               </div>
             ) : selected ? (
-              <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
+              <div
+                ref={centerChartScrollRef}
+                className="flex flex-1 min-h-0 flex-col overflow-y-auto overscroll-contain"
+              >
                 {/* Pair Header & Stats */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 px-4 py-3">
+                <div
+                  className={`flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 ${
+                    compactLandscape ? "px-3 py-1.5" : "px-4 py-3"
+                  }`}
+                >
                   <div className="flex items-center gap-3">
-                    <TokenSymbolIcon symbol={selected.symbol} size={40} />
+                    <TokenSymbolIcon symbol={selected.symbol} size={compactLandscape ? 32 : 40} />
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <h1 className="font-[Space_Grotesk] text-lg font-bold tracking-tight text-white">
@@ -2473,7 +2594,11 @@ function MirrorMarketPage() {
                 </div>
 
                 {/* Chart Toolbar */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 bg-[#0D1118] px-4 py-2 text-xs">
+                <div
+                  className={`flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 bg-[#0D1118] text-xs ${
+                    compactLandscape ? "px-3 py-1" : "px-4 py-2"
+                  }`}
+                >
                   <div className="flex flex-wrap items-center gap-1.5">
                     {(["1m", "5m", "15m", "1h"] as ChartTimeframe[]).map((tf) => (
                       <button
@@ -2518,6 +2643,32 @@ function MirrorMarketPage() {
                         </button>
                       ))}
                     </div>
+                    <div className="ml-1 flex items-center rounded border border-slate-800 bg-[#0B0E14] p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setVisibleCandleCount((n) => Math.max(14, n - 8))}
+                        className="rounded px-1.5 py-0.5 text-slate-300 hover:bg-slate-800"
+                        title="Zoom in candles"
+                      >
+                        +
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setVisibleCandleCount((n) => Math.min(110, n + 8))}
+                        className="rounded px-1.5 py-0.5 text-slate-300 hover:bg-slate-800"
+                        title="Zoom out candles"
+                      >
+                        −
+                      </button>
+                      <button
+                        type="button"
+                        onClick={resetChartView}
+                        className="rounded px-1.5 py-0.5 text-[10px] font-medium text-emerald-400 hover:bg-slate-800"
+                        title="Reset pan and scale"
+                      >
+                        Auto
+                      </button>
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-1">
@@ -2541,66 +2692,91 @@ function MirrorMarketPage() {
                 {/* Chart + Adjustable Bottom Holders / Swaps / Thesis Stage */}
                 <div
                   ref={chartStageRef}
-                  className={`flex flex-1 min-h-[380px] flex-col overflow-hidden bg-[#090C12] ${
-                    isResizingPanel ? "select-none" : ""
+                  className={`flex flex-1 ${
+                    compactLandscape ? "min-h-[210px]" : "min-h-[320px]"
+                  } flex-col bg-[#090C12] ${
+                    isResizingPanel || isDraggingChart ? "select-none" : ""
                   }`}
                 >
-                  {/* Synchronized Chart Side — grows/shrinks in lockstep with the pill handle without pushing header/toolbar */}
-                  <div className="flex flex-1 min-h-[120px] flex-col overflow-hidden bg-[#090C12]">
-                    {/* OHLC Hover Strip */}
+                  {/* Interactive Adjustable Chart Box (pan history, zoom wheel, drag Y-axis, drag height handle) */}
+                  <div
+                    style={{ height: `${chartHeightPx}px` }}
+                    className="flex shrink-0 min-h-[145px] flex-col overflow-hidden bg-[#090C12]"
+                  >
+                    {/* OHLC Hover Strip + Scroll Chart Page Up / Height Controls */}
                     {activeCandle && chartStats && (
-                      <div className="flex shrink-0 flex-wrap items-center gap-4 border-b border-slate-800/60 bg-[#0B0E14] px-4 py-1.5 text-[11px] tabular-nums text-slate-400">
-                        <span className="font-semibold text-slate-200">
-                          {selected.pair} · {timeframe}
-                        </span>
-                        <span>
-                          O{" "}
-                          <strong className="text-slate-200">
-                            {chartMode === "mcap"
-                              ? formatCompactUsd(activeCandle.open * chartStats.factor)
-                              : formatSpotPrice(activeCandle.open)}
-                          </strong>
-                        </span>
-                        <span>
-                          H{" "}
-                          <strong className="text-emerald-400">
-                            {chartMode === "mcap"
-                              ? formatCompactUsd(activeCandle.high * chartStats.factor)
-                              : formatSpotPrice(activeCandle.high)}
-                          </strong>
-                        </span>
-                        <span>
-                          L{" "}
-                          <strong className="text-rose-400">
-                            {chartMode === "mcap"
-                              ? formatCompactUsd(activeCandle.low * chartStats.factor)
-                              : formatSpotPrice(activeCandle.low)}
-                          </strong>
-                        </span>
-                        <span>
-                          C{" "}
-                          <strong
-                            className={
-                              activeCandle.close >= activeCandle.open
-                                ? "text-emerald-400"
-                                : "text-rose-400"
-                            }
+                      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800/60 bg-[#0B0E14] px-4 py-1 text-[11px] tabular-nums text-slate-400">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span className="font-semibold text-slate-200">
+                            {selected.pair} · {timeframe}
+                          </span>
+                          <span>
+                            O{" "}
+                            <strong className="text-slate-200">
+                              {chartMode === "mcap"
+                                ? formatCompactUsd(activeCandle.open * chartStats.factor)
+                                : formatSpotPrice(activeCandle.open)}
+                            </strong>
+                          </span>
+                          <span>
+                            H{" "}
+                            <strong className="text-emerald-400">
+                              {chartMode === "mcap"
+                                ? formatCompactUsd(activeCandle.high * chartStats.factor)
+                                : formatSpotPrice(activeCandle.high)}
+                            </strong>
+                          </span>
+                          <span>
+                            L{" "}
+                            <strong className="text-rose-400">
+                              {chartMode === "mcap"
+                                ? formatCompactUsd(activeCandle.low * chartStats.factor)
+                                : formatSpotPrice(activeCandle.low)}
+                            </strong>
+                          </span>
+                          <span>
+                            C{" "}
+                            <strong
+                              className={
+                                activeCandle.close >= activeCandle.open
+                                  ? "text-emerald-400"
+                                  : "text-rose-400"
+                              }
+                            >
+                              {chartMode === "mcap"
+                                ? formatCompactUsd(activeCandle.close * chartStats.factor)
+                                : formatSpotPrice(activeCandle.close)}
+                            </strong>
+                          </span>
+                          <span>
+                            Vol{" "}
+                            <strong className="text-slate-200">
+                              {formatCompactUsd(activeCandle.volume)}
+                            </strong>
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => adjustChartHeight(-36)}
+                            className="rounded border border-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-800"
+                            title="Compact chart height"
                           >
-                            {chartMode === "mcap"
-                              ? formatCompactUsd(activeCandle.close * chartStats.factor)
-                              : formatSpotPrice(activeCandle.close)}
-                          </strong>
-                        </span>
-                        <span>
-                          Vol{" "}
-                          <strong className="text-slate-200">
-                            {formatCompactUsd(activeCandle.volume)}
-                          </strong>
-                        </span>
+                            −H
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => adjustChartHeight(44)}
+                            className="rounded border border-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-800"
+                            title="Expand chart & push header upward"
+                          >
+                            +H
+                          </button>
+                        </div>
                       </div>
                     )}
 
-                    {/* Interactive SVG Candlestick & Volume Chart (scales cleanly with container height) */}
+                    {/* Interactive SVG Candlestick & Volume Chart (Pan, Wheel Zoom, Y-Axis Scale, Live Crosshair) */}
                     <div
                       ref={chartSvgWrapRef}
                       className="relative flex-1 min-h-[90px] w-full overflow-hidden bg-[#090C12] px-2 pt-1.5 pb-1"
@@ -2616,13 +2792,84 @@ function MirrorMarketPage() {
                         const volBandH = Math.max(18, Math.round(svgH * 0.16));
                         const candleBottom = Math.max(plotTop + 40, plotBottom - volBandH - 6);
                         const candleSpan = Math.max(40, candleBottom - plotTop);
+                        const slotW = 695 / Math.max(1, visibleCandles.length);
+
+                        const handleSvgPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+                          const svgEl = chartSvgRef.current;
+                          if (!svgEl) return;
+                          const rect = svgEl.getBoundingClientRect();
+                          const relX = ((e.clientX - rect.left) / Math.max(1, rect.width)) * svgW;
+                          const startX = e.clientX;
+                          const startY = e.clientY;
+                          const startPan = chartPanOffset;
+                          const startYZoom = yZoomFactor;
+                          const scalingAxis = relX >= 720;
+                          setIsDraggingChart(true);
+
+                          const onMove = (ev: PointerEvent) => {
+                            if (scalingAxis) {
+                              const dy = startY - ev.clientY;
+                              const nextZ = Math.max(0.45, Math.min(2.6, startYZoom + dy / 140));
+                              setYZoomFactor(nextZ);
+                            } else {
+                              const dx = ev.clientX - startX;
+                              const pxPerCandle = Math.max(4, (rect.width * 0.85) / Math.max(1, visibleCandleCount));
+                              const candleDelta = Math.round(dx / pxPerCandle);
+                              const maxPan = Math.max(0, candles.length - visibleCandleCount);
+                              setChartPanOffset(Math.max(0, Math.min(maxPan, startPan + candleDelta)));
+                            }
+                          };
+                          const onUp = () => {
+                            setIsDraggingChart(false);
+                            window.removeEventListener("pointermove", onMove);
+                            window.removeEventListener("pointerup", onUp);
+                            window.removeEventListener("pointercancel", onUp);
+                          };
+                          window.addEventListener("pointermove", onMove);
+                          window.addEventListener("pointerup", onUp);
+                          window.addEventListener("pointercancel", onUp);
+                        };
+
+                        const handleSvgPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+                          const svgEl = chartSvgRef.current;
+                          if (!svgEl) return;
+                          const rect = svgEl.getBoundingClientRect();
+                          const svgX = ((e.clientX - rect.left) / Math.max(1, rect.width)) * svgW;
+                          const svgY = ((e.clientY - rect.top) / Math.max(1, rect.height)) * svgH;
+                          const clampedIdx = Math.max(
+                            0,
+                            Math.min(visibleCandles.length - 1, Math.floor((svgX - 14) / Math.max(1, slotW))),
+                          );
+                          setHoverCandleIdx(clampedIdx);
+                          const yNorm = Math.max(0, Math.min(1, (svgY - plotTop) / Math.max(1, candleSpan)));
+                          setHoverChartYNorm(yNorm);
+                        };
+
+                        const handleSvgWheel = (e: React.WheelEvent<SVGSVGElement>) => {
+                          e.stopPropagation();
+                          const step = e.deltaY < 0 ? -4 : 4;
+                          setVisibleCandleCount((prev) => Math.max(14, Math.min(110, prev + step)));
+                        };
+
+                        const hoverY = hoverChartYNorm !== null ? plotTop + hoverChartYNorm * candleSpan : null;
+                        const hoverVal = hoverChartYNorm !== null ? chartStats.maxP - hoverChartYNorm * chartStats.span : null;
 
                         return (
                           <svg
+                            ref={chartSvgRef}
                             viewBox={`0 0 ${svgW} ${svgH}`}
                             preserveAspectRatio="xMidYMid meet"
-                            className="h-full w-full select-none"
-                            onMouseLeave={() => setHoverCandleIdx(null)}
+                            onPointerDown={handleSvgPointerDown}
+                            onPointerMove={handleSvgPointerMove}
+                            onWheel={handleSvgWheel}
+                            onDoubleClick={resetChartView}
+                            onPointerLeave={() => {
+                              setHoverCandleIdx(null);
+                              setHoverChartYNorm(null);
+                            }}
+                            className={`h-full w-full touch-none select-none ${
+                              isDraggingChart ? "cursor-grabbing" : "cursor-crosshair"
+                            }`}
                           >
                             {[0.2, 0.4, 0.6, 0.8].map((t) => {
                               const y = plotTop + t * candleSpan;
@@ -2644,6 +2891,7 @@ function MirrorMarketPage() {
                                     fill="#64748b"
                                     fontSize="10"
                                     fontFamily="monospace"
+                                    className="cursor-ns-resize"
                                   >
                                     {chartMode === "mcap"
                                       ? formatCompactUsd(labelVal)
@@ -2652,6 +2900,16 @@ function MirrorMarketPage() {
                                 </g>
                               );
                             })}
+
+                            {/* Drag zone hint on Y-axis */}
+                            <rect
+                              x="725"
+                              y={plotTop}
+                              width="74"
+                              height={candleSpan}
+                              fill="transparent"
+                              className="cursor-ns-resize"
+                            />
 
                             {showIndicators && (
                               <>
@@ -2662,7 +2920,7 @@ function MirrorMarketPage() {
                                   strokeOpacity="0.85"
                                   points={chartStats.ema9
                                     .map((v, i) => {
-                                      const x = 20 + i * (695 / candles.length);
+                                      const x = 14 + i * slotW + slotW / 2;
                                       const y =
                                         plotTop +
                                         ((chartStats.maxP - v) / chartStats.span) * candleSpan;
@@ -2677,7 +2935,7 @@ function MirrorMarketPage() {
                                   strokeOpacity="0.75"
                                   points={chartStats.ema21
                                     .map((v, i) => {
-                                      const x = 20 + i * (695 / candles.length);
+                                      const x = 14 + i * slotW + slotW / 2;
                                       const y =
                                         plotTop +
                                         ((chartStats.maxP - v) / chartStats.span) * candleSpan;
@@ -2688,8 +2946,7 @@ function MirrorMarketPage() {
                               </>
                             )}
 
-                            {candles.map((c, i) => {
-                              const slotW = 695 / candles.length;
+                            {visibleCandles.map((c, i) => {
                               const x = 14 + i * slotW + slotW / 2;
                               const o = c.open * chartStats.factor;
                               const h = c.high * chartStats.factor;
@@ -2714,25 +2971,21 @@ function MirrorMarketPage() {
                               const isHovered = hoverCandleIdx === i;
 
                               return (
-                                <g
-                                  key={c.idx}
-                                  onMouseEnter={() => setHoverCandleIdx(i)}
-                                  className="cursor-crosshair"
-                                >
+                                <g key={c.idx}>
                                   {isHovered && (
                                     <line
                                       x1={x}
                                       y1="6"
                                       x2={x}
                                       y2={plotBottom}
-                                      stroke="#475569"
+                                      stroke="#64748b"
                                       strokeDasharray="2 3"
                                     />
                                   )}
                                   <rect
                                     x={x - slotW * 0.35}
                                     y={plotBottom - volH}
-                                    width={Math.max(3, slotW * 0.7)}
+                                    width={Math.max(2.5, slotW * 0.7)}
                                     height={volH}
                                     fill={color}
                                     fillOpacity={isHovered ? 0.45 : 0.22}
@@ -2747,9 +3000,9 @@ function MirrorMarketPage() {
                                     strokeWidth="1.4"
                                   />
                                   <rect
-                                    x={x - Math.max(3, slotW * 0.32)}
+                                    x={x - Math.max(2.5, slotW * 0.32)}
                                     y={bodyTop}
-                                    width={Math.max(6, slotW * 0.64)}
+                                    width={Math.max(5, slotW * 0.64)}
                                     height={bodyH}
                                     fill={color}
                                     rx="1"
@@ -2757,6 +3010,43 @@ function MirrorMarketPage() {
                                 </g>
                               );
                             })}
+
+                            {/* Interactive Horizontal Crosshair & Price Readout */}
+                            {hoverY !== null && hoverVal !== null && (
+                              <g className="pointer-events-none">
+                                <line
+                                  x1="8"
+                                  y1={hoverY}
+                                  x2="725"
+                                  y2={hoverY}
+                                  stroke="#475569"
+                                  strokeDasharray="2 3"
+                                  strokeWidth="1"
+                                />
+                                <rect
+                                  x="727"
+                                  y={hoverY - 9}
+                                  width="70"
+                                  height="18"
+                                  rx="3"
+                                  fill="#334155"
+                                />
+                                <text
+                                  x="762"
+                                  y={hoverY + 3}
+                                  textAnchor="middle"
+                                  fill="#f8fafc"
+                                  fontSize="9.5"
+                                  fontWeight="600"
+                                  fontFamily="monospace"
+                                >
+                                  {(chartMode === "mcap"
+                                    ? formatCompactUsd(hoverVal)
+                                    : formatSpotPrice(hoverVal)
+                                  ).slice(0, 10)}
+                                </text>
+                              </g>
+                            )}
 
                             {(() => {
                               const livePrice = safeNum(selected.price, 1);
@@ -2771,7 +3061,7 @@ function MirrorMarketPage() {
                                   ? formatCompactUsd(liveVal)
                                   : formatSpotPrice(livePrice);
                               return (
-                                <g>
+                                <g className="pointer-events-none">
                                   <line
                                     x1="8"
                                     y1={yLive}
@@ -2807,12 +3097,25 @@ function MirrorMarketPage() {
                         );
                       })()}
                     </div>
+
+                    {/* Chart bottom resize handle (drag chart vertically & push header upward) */}
+                    <div
+                      onPointerDown={startChartHeightDrag}
+                      onDoubleClick={() => {
+                        setHasUserResizedChart(false);
+                        setChartHeightPx(290);
+                      }}
+                      title="Drag to resize chart height"
+                      className="group flex h-3 w-full shrink-0 cursor-ns-resize touch-none select-none items-center justify-center border-t border-slate-800/60 bg-[#0B0E14] hover:bg-slate-800/50"
+                    >
+                      <div className="h-0.5 w-8 rounded-full bg-slate-700 transition group-hover:bg-slate-400" />
+                    </div>
                   </div>
 
                   {/* Adjustable Bottom Box for Holders / Swaps / Thesis */}
                   <div
                     style={{ height: `${activityPanelHeight}px` }}
-                    className="relative z-20 flex shrink-0 flex-col rounded-t-xl border-t border-slate-700/80 bg-[#0D1118] shadow-[0_-12px_32px_rgba(0,0,0,0.65)]"
+                    className="relative z-20 flex flex-1 min-h-[54px] flex-col rounded-t-xl border-t border-slate-700/80 bg-[#0D1118] shadow-[0_-12px_32px_rgba(0,0,0,0.65)]"
                   >
                     {/* Centered Pill Drag Handle */}
                     <div
@@ -3205,7 +3508,7 @@ function MirrorMarketPage() {
               </div>
             ) : (
               <div className="p-12 text-center text-sm text-slate-400">
-                No active markets available yet. Add a market in Admin → Mirror Market.
+                No active markets available yet. Add a market in Admin → {mirrorMarketName}.
               </div>
             )}
           </section>
@@ -3764,8 +4067,12 @@ function MirrorMarketPage() {
           </aside>
         </div>
 
-        {/* Bottom Live Ticker & Links */}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-800/80 bg-[#0F131C] px-4 py-2 text-[11px] text-slate-400">
+        {/* Bottom Live Ticker, Links & Inline Users Trades Control */}
+        <div
+          className={`flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 bg-[#0F131C] text-[11px] text-slate-400 ${
+            compactLandscape ? "px-2.5 py-1" : "px-4 py-1.5"
+          }`}
+        >
           <div className="flex flex-wrap items-center gap-4 tabular-nums">
             {activeMarkets.slice(0, 6).map((m) => (
               <button
@@ -3788,7 +4095,8 @@ function MirrorMarketPage() {
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-3">
+
+          <div className="relative flex flex-wrap items-center gap-2.5">
             <Link to="/privacy" className="hover:text-slate-200">
               Privacy
             </Link>
@@ -3800,140 +4108,139 @@ function MirrorMarketPage() {
             <Link to="/support" className="hover:text-slate-200">
               Help
             </Link>
-          </div>
-        </div>
 
-        {/* Hideable Right-Corner "Users Trades" Button & Drawer */}
-        <div className="fixed bottom-12 right-4 z-50 flex flex-col items-end gap-2">
-          {!cornerHidden && cornerTradesOpen && (
-            <div className="w-[340px] max-w-[calc(100vw-2rem)] rounded-xl border border-slate-800 bg-[#0F131C]/95 shadow-2xl backdrop-blur-md">
-              <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-3 py-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-white">
-                  <Activity className="h-3.5 w-3.5 text-emerald-400" />
-                  <span>Users Trades ({cornerUserTrades.length})</span>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCornerTradesOpen(false);
-                      setCornerHidden(true);
-                    }}
-                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-slate-400 hover:bg-slate-800 hover:text-white"
-                    title="Hide Users Trades button"
-                  >
-                    <EyeOff className="h-3 w-3" />
-                    Hide
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCornerTradesOpen(false)}
-                    className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
-                    title="Close panel"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
+            <span className="mx-0.5 text-slate-700">|</span>
 
-              <div className="max-h-[280px] divide-y divide-slate-800/60 overflow-y-auto">
-                {cornerUserTrades.map((ut) => (
-                  <button
-                    key={ut.id}
-                    type="button"
-                    onClick={() => {
-                      const mkt = activeMarkets.find((m) => m.id === ut.marketId);
-                      const tr = marketTraders.find((t) => t.id === ut.traderId) ?? marketTraders[0];
-                      if (mkt && tr) {
-                        setSelectedId(mkt.id);
-                        const holdersList = buildTokenHolders(mkt, marketTraders, marketTheses);
-                        const matchH = holdersList.find((h) => h.trader.id === tr.id) ?? holdersList[0];
-                        if (matchH) {
-                          setReplayHolderKey(matchH.id);
-                          setReplayTxPage(1);
+            {!cornerHidden && cornerTradesOpen && (
+              <div className="absolute bottom-full right-0 z-50 mb-2 w-[340px] max-w-[calc(100vw-2rem)] rounded-xl border border-slate-800 bg-[#0F131C]/95 shadow-2xl backdrop-blur-md">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-3 py-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                    <Activity className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>Users Trades ({cornerUserTrades.length})</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCornerTradesOpen(false);
+                        setCornerHidden(true);
+                      }}
+                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-slate-400 hover:bg-slate-800 hover:text-white"
+                      title="Hide Users Trades button"
+                    >
+                      <EyeOff className="h-3 w-3" />
+                      Hide
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCornerTradesOpen(false)}
+                      className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                      title="Close panel"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="max-h-[280px] divide-y divide-slate-800/60 overflow-y-auto">
+                  {cornerUserTrades.map((ut) => (
+                    <button
+                      key={ut.id}
+                      type="button"
+                      onClick={() => {
+                        const mkt = activeMarkets.find((m) => m.id === ut.marketId);
+                        const tr = marketTraders.find((t) => t.id === ut.traderId) ?? marketTraders[0];
+                        if (mkt && tr) {
+                          setSelectedId(mkt.id);
+                          const holdersList = buildTokenHolders(mkt, marketTraders, marketTheses);
+                          const matchH = holdersList.find((h) => h.trader.id === tr.id) ?? holdersList[0];
+                          if (matchH) {
+                            setReplayHolderKey(matchH.id);
+                            setReplayTxPage(1);
+                          }
+                        } else {
+                          jumpToMarket(ut.marketId);
                         }
-                      } else {
-                        jumpToMarket(ut.marketId);
-                      }
-                      setCornerTradesOpen(false);
-                    }}
-                    className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition hover:bg-slate-800/50"
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <UserProfileAvatar avatarId={ut.avatarId} name={ut.handle} size={24} />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate font-semibold text-white">@{ut.handle}</span>
-                          <span
-                            className={`rounded px-1 text-[9px] font-bold uppercase ${
-                              ut.side === "buy"
-                                ? "bg-emerald-500/20 text-emerald-400"
-                                : "bg-rose-500/20 text-rose-400"
-                            }`}
-                          >
-                            {ut.side}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1 text-[10px] text-slate-400">
-                          <TokenSymbolIcon symbol={ut.symbol} size={11} />
-                          <span>{ut.symbol}</span>
-                          <span>· {ut.time}</span>
+                        setCornerTradesOpen(false);
+                      }}
+                      className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition hover:bg-slate-800/50"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <UserProfileAvatar avatarId={ut.avatarId} name={ut.handle} size={24} />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate font-semibold text-white">@{ut.handle}</span>
+                            <span
+                              className={`rounded px-1 text-[9px] font-bold uppercase ${
+                                ut.side === "buy"
+                                  ? "bg-emerald-500/20 text-emerald-400"
+                                  : "bg-rose-500/20 text-rose-400"
+                              }`}
+                            >
+                              {ut.side}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 text-[10px] text-slate-400">
+                            <TokenSymbolIcon symbol={ut.symbol} size={11} />
+                            <span>{ut.symbol}</span>
+                            <span>· {ut.time}</span>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <div className="text-right tabular-nums">
-                      <div className="font-semibold text-slate-100">
-                        {formatExactUsd(ut.amountUsd)}
+                      <div className="text-right tabular-nums">
+                        <div className="font-semibold text-slate-100">
+                          {formatExactUsd(ut.amountUsd)}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          {formatSpotPrice(ut.price)}
+                        </div>
                       </div>
-                      <div className="text-[10px] text-slate-400">
-                        {formatSpotPrice(ut.price)}
-                      </div>
-                    </div>
-                  </button>
-                ))}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {cornerHidden ? (
-            <button
-              type="button"
-              onClick={() => setCornerHidden(false)}
-              className="flex h-6 w-6 items-center justify-center rounded-full border border-slate-700/80 bg-[#0F131C]/80 text-slate-400 opacity-50 transition hover:opacity-100 hover:text-white"
-              title="Show Users Trades button"
-            >
-              <Eye className="h-3 w-3" />
-            </button>
-          ) : (
-            <div className="inline-flex items-center overflow-hidden rounded-full border border-slate-700/90 bg-[#0F131C]/95 shadow-lg backdrop-blur">
+            {cornerHidden ? (
               <button
                 type="button"
-                onClick={() => setCornerTradesOpen((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-100 transition hover:bg-slate-800/80"
+                onClick={() => setCornerHidden(false)}
+                className="flex h-5 w-5 items-center justify-center rounded-full border border-slate-700/80 bg-[#0B0E14] text-slate-400 opacity-70 transition hover:opacity-100 hover:text-white"
+                title="Show Users Trades button"
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                <span>{cornerTradesOpen ? "Close Trades" : "Users Trades"}</span>
+                <Eye className="h-3 w-3" />
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setCornerTradesOpen(false);
-                  setCornerHidden(true);
-                }}
-                className="border-l border-slate-800 px-2 py-1.5 text-slate-400 transition hover:bg-slate-800/80 hover:text-white"
-                title="Hide Users Trades button"
-              >
-                <EyeOff className="h-3 w-3" />
-              </button>
-            </div>
-          )}
+            ) : (
+              <div className="inline-flex items-center overflow-hidden rounded-full border border-slate-700/90 bg-[#0B0E14]">
+                <button
+                  type="button"
+                  onClick={() => setCornerTradesOpen((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-semibold text-slate-100 transition hover:bg-slate-800/80"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span>{cornerTradesOpen ? "Close Trades" : "Users Trades"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCornerTradesOpen(false);
+                    setCornerHidden(true);
+                  }}
+                  className="border-l border-slate-800 px-1.5 py-0.5 text-slate-400 transition hover:bg-slate-800/80 hover:text-white"
+                  title="Hide Users Trades button"
+                >
+                  <EyeOff className="h-3 w-3" />
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
       <ServiceAccessDialog
         open={restrictedOpen}
         onOpenChange={setRestrictedOpen}
-        serviceLabel="Mirror Market"
+        serviceLabel={mirrorMarketName}
         reason={access.reason}
       />
     </div>

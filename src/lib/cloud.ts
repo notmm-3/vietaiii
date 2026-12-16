@@ -564,6 +564,7 @@ export function startCloudSync() {
         positions: activity.positions as Record<string, unknown>[],
         swaps: activity.swaps as Record<string, unknown>[],
         theses: activity.theses as Record<string, unknown>[],
+        ...(activity.mirrorMarketName ? { mirrorMarketName: activity.mirrorMarketName } : {}),
       },
     }).catch(console.error);
   };

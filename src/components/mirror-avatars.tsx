@@ -1,42 +1,25 @@
 import React from "react";
+import faceAlex from "../assets/images/trader_face_alex_1797442734908.jpg";
+import faceMaya from "../assets/images/trader_face_maya_1797442733267.jpg";
+import faceMarcus from "../assets/images/trader_face_marcus_1797442733402.jpg";
+import faceSofia from "../assets/images/trader_face_sofia_1797442734734.jpg";
+import faceLiam from "../assets/images/trader_face_liam_1797442737401.jpg";
+import facePriya from "../assets/images/trader_face_priya_1797442736817.jpg";
 
-export const UNIQUE_AVATAR_IDS = [
-  "default-pink",
-  "anime-emerald",
-  "cyber-gold",
-  "neon-visor",
-  "space-duck",
-  "ocean-wave",
-  "sunset-monk",
-  "pixel-frog",
-  "crimson-oni",
-  "obsidian-wolf",
-  "aurora-cat",
-  "vapor-bust",
-  "cobalt-mech",
-  "amber-owl",
-  "mint-ghost",
-  "indigo-wizard",
-  "ruby-knight",
-  "lime-alien",
-  "teal-fox",
-  "bronze-bear",
-  "violet-ninja",
-  "prism-hawk",
-  "solar-lion",
-  "ink-samurai",
-  "peach-shiba",
-  "cyber-ape",
-  "halo-trader",
-  "matrix-node",
-  "emerald-dragon",
-  "plum-astronaut",
-] as const;
+export { UNIQUE_AVATAR_IDS, pickUniqueAvatarId } from "./mirror-avatar-ids";
 
-const AVATAR_PALETTES: Record<
-  string,
-  { bg: string; accent: string; fg: string; pattern: "pink-pill" | "visor" | "anime" | "orb" | "crest" | "geo" | "pixel" | "wave" }
-> = {
+const FACE_AVATAR_SRCS: Record<string, string> = {
+  "face-alex": faceAlex,
+  "face-maya": faceMaya,
+  "face-marcus": faceMarcus,
+  "face-sofia": faceSofia,
+  "face-liam": faceLiam,
+  "face-priya": facePriya,
+};
+
+type AvatarPattern = "pink-pill" | "visor" | "anime" | "orb" | "crest" | "geo" | "pixel" | "wave";
+
+const AVATAR_PALETTES: Record<string, { bg: string; accent: string; fg: string; pattern: AvatarPattern }> = {
   "default-pink": { bg: "#ff2ea6", accent: "#ffffff", fg: "#18181b", pattern: "pink-pill" },
   "anime-emerald": { bg: "#0f2e24", accent: "#34d399", fg: "#ecfdf5", pattern: "anime" },
   "cyber-gold": { bg: "#1f1608", accent: "#fbbf24", fg: "#fef3c7", pattern: "visor" },
@@ -67,15 +50,32 @@ const AVATAR_PALETTES: Record<
   "matrix-node": { bg: "#061b12", accent: "#10b981", fg: "#d1fae5", pattern: "geo" },
   "emerald-dragon": { bg: "#0b2419", accent: "#2dd4bf", fg: "#ccfbf1", pattern: "wave" },
   "plum-astronaut": { bg: "#24122b", accent: "#f472b6", fg: "#fdf2f8", pattern: "visor" },
+  "cyan-sentinel": { bg: "#08242e", accent: "#06b6d4", fg: "#ecfeff", pattern: "visor" },
+  "gold-sphinx": { bg: "#291e07", accent: "#eab308", fg: "#fefce8", pattern: "crest" },
+  "scarlet-viper": { bg: "#2e0b12", accent: "#ef4444", fg: "#fef2f2", pattern: "anime" },
+  "frost-yeti": { bg: "#0c2233", accent: "#7dd3fc", fg: "#f0f9ff", pattern: "orb" },
+  "copper-golem": { bg: "#29150b", accent: "#ea580c", fg: "#fff7ed", pattern: "pixel" },
+  "jade-lotus": { bg: "#0b291d", accent: "#10b981", fg: "#ecfdf5", pattern: "wave" },
+  "magenta-spark": { bg: "#2b0d26", accent: "#d946ef", fg: "#fdf4ff", pattern: "geo" },
+  "slate-falcon": { bg: "#151c28", accent: "#cbd5e1", fg: "#f8fafc", pattern: "crest" },
+  "coral-koi": { bg: "#2c1118", accent: "#fb7185", fg: "#fff1f2", pattern: "wave" },
+  "azure-comet": { bg: "#0d1b38", accent: "#3b82f6", fg: "#eff6ff", pattern: "orb" },
+  "olive-ranger": { bg: "#1b2410", accent: "#84cc16", fg: "#f7fee7", pattern: "visor" },
+  "amber-griffin": { bg: "#2b1c08", accent: "#f59e0b", fg: "#fffbeb", pattern: "anime" },
+  "pearl-orca": { bg: "#121821", accent: "#93c5fd", fg: "#f8fafc", pattern: "wave" },
+  "onyx-panther": { bg: "#0d0f14", accent: "#64748b", fg: "#e2e8f0", pattern: "geo" },
+  "crimson-kite": { bg: "#260f16", accent: "#f43f5e", fg: "#ffe4e6", pattern: "crest" },
+  "mint-lynx": { bg: "#0b2824", accent: "#2dd4bf", fg: "#f0fdfa", pattern: "anime" },
+  "cobalt-raven": { bg: "#0e1736", accent: "#6366f1", fg: "#eef2ff", pattern: "pixel" },
+  "bronze-bison": { bg: "#24160d", accent: "#d97706", fg: "#fef3c7", pattern: "geo" },
+  "violet-titan": { bg: "#1b1033", accent: "#8b5cf6", fg: "#f5f3ff", pattern: "orb" },
+  "emerald-ibis": { bg: "#0a2419", accent: "#34d399", fg: "#ecfdf5", pattern: "crest" },
 };
 
-export function pickUniqueAvatarId(usedIds: Iterable<string>, seedIndex = 0): string {
-  const used = new Set(usedIds);
-  for (const id of UNIQUE_AVATAR_IDS) {
-    if (id !== "default-pink" && !used.has(id)) return id;
-  }
-  return UNIQUE_AVATAR_IDS[(seedIndex % (UNIQUE_AVATAR_IDS.length - 1)) + 1] ?? "anime-emerald";
-}
+const preventImageDownloadProps = {
+  onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+  onDragStart: (e: React.DragEvent) => e.preventDefault(),
+};
 
 export function UserProfileAvatar({
   avatarId,
@@ -88,88 +88,131 @@ export function UserProfileAvatar({
   size?: number;
   className?: string;
 }) {
+  const faceSrc = avatarId ? FACE_AVATAR_SRCS[avatarId] : undefined;
+  if (faceSrc) {
+    return (
+      <span
+        role="img"
+        aria-label={name || "Trader avatar"}
+        {...preventImageDownloadProps}
+        style={{
+          width: size,
+          height: size,
+          WebkitTouchCallout: "none",
+          WebkitUserSelect: "none",
+        }}
+        className={`relative inline-flex shrink-0 overflow-hidden rounded-full select-none ${className}`}
+      >
+        <img
+          src={faceSrc}
+          alt={name || "Trader avatar"}
+          referrerPolicy="no-referrer"
+          draggable={false}
+          {...preventImageDownloadProps}
+          className="h-full w-full object-cover pointer-events-none select-none"
+        />
+        <span
+          aria-hidden="true"
+          {...preventImageDownloadProps}
+          className="absolute inset-0 z-10 bg-transparent select-none"
+        />
+      </span>
+    );
+  }
+
   const key = avatarId && AVATAR_PALETTES[avatarId] ? avatarId : "default-pink";
   const pal = AVATAR_PALETTES[key]!;
   const initials = (name || "VT").slice(0, 2).toUpperCase();
 
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 40 40"
-      className={`shrink-0 rounded-full select-none ${className}`}
-      aria-label={name || "Trader avatar"}
+    <span
+      {...preventImageDownloadProps}
+      style={{
+        width: size,
+        height: size,
+        WebkitTouchCallout: "none",
+        WebkitUserSelect: "none",
+      }}
+      className={`relative inline-flex shrink-0 overflow-hidden rounded-full select-none ${className}`}
     >
-      <circle cx="20" cy="20" r="20" fill={pal.bg} />
-      {pal.pattern === "pink-pill" && (
-        <g>
-          <rect x="8.5" y="12.5" width="23" height="15" rx="7.5" fill={pal.accent} />
-          <rect x="13.5" y="16.5" width="4" height="7" rx="2" fill={pal.fg} />
-          <rect x="22.5" y="16.5" width="4" height="7" rx="2" fill={pal.fg} />
-        </g>
-      )}
-      {pal.pattern === "anime" && (
-        <g>
-          <circle cx="20" cy="17" r="7.5" fill={pal.fg} fillOpacity="0.92" />
-          <path d="M11 16c2-7 16-7 18 0-3-3-15-3-18 0z" fill={pal.accent} />
-          <path d="M9 36c1.5-6.5 6-10 11-10s9.5 3.5 11 10" fill={pal.accent} fillOpacity="0.85" />
-          <circle cx="17" cy="17.5" r="1.3" fill={pal.bg} />
-          <circle cx="23" cy="17.5" r="1.3" fill={pal.bg} />
-        </g>
-      )}
-      {pal.pattern === "visor" && (
-        <g>
-          <circle cx="20" cy="20" r="14" fill="none" stroke={pal.accent} strokeOpacity="0.35" strokeWidth="1.5" />
-          <circle cx="20" cy="18" r="8" fill={pal.fg} fillOpacity="0.16" />
-          <rect x="11" y="14.5" width="18" height="6.5" rx="3.2" fill={pal.accent} />
-          <path d="M10 35c2-5.5 6-8 10-8s8 2.5 10 8" fill={pal.accent} fillOpacity="0.45" />
-        </g>
-      )}
-      {pal.pattern === "pixel" && (
-        <g>
-          <rect x="10" y="11" width="20" height="18" rx="4" fill={pal.accent} fillOpacity="0.88" />
-          <rect x="13" y="16" width="5" height="4" fill={pal.bg} />
-          <rect x="22" y="16" width="5" height="4" fill={pal.bg} />
-          <rect x="15" y="23" width="10" height="2.5" fill={pal.bg} />
-        </g>
-      )}
-      {pal.pattern === "orb" && (
-        <g>
-          <circle cx="20" cy="20" r="12" fill={pal.accent} fillOpacity="0.22" />
-          <circle cx="20" cy="16" r="6" fill={pal.accent} />
-          <path d="M10 34c2-5.5 5.5-8 10-8s8 2.5 10 8" fill={pal.fg} fillOpacity="0.85" />
-        </g>
-      )}
-      {pal.pattern === "crest" && (
-        <g>
-          <polygon points="20,7 31,15 27,31 13,31 9,15" fill={pal.accent} fillOpacity="0.25" stroke={pal.accent} strokeWidth="1.5" />
-          <text
-            x="20"
-            y="24"
-            textAnchor="middle"
-            fill={pal.fg}
-            fontSize="11"
-            fontWeight="800"
-            fontFamily="monospace"
-          >
-            {initials}
-          </text>
-        </g>
-      )}
-      {pal.pattern === "geo" && (
-        <g>
-          <polygon points="20,6 33,20 20,34 7,20" fill={pal.accent} fillOpacity="0.24" stroke={pal.accent} strokeWidth="1.5" />
-          <circle cx="20" cy="20" r="5" fill={pal.accent} />
-        </g>
-      )}
-      {pal.pattern === "wave" && (
-        <g>
-          <path d="M4 24 Q12 14 20 22 T36 18 L36 38 L4 38 Z" fill={pal.accent} fillOpacity="0.4" />
-          <path d="M4 28 Q14 20 22 26 T36 24 L36 38 L4 38 Z" fill={pal.accent} fillOpacity="0.85" />
-          <circle cx="27" cy="13" r="3.5" fill={pal.fg} />
-        </g>
-      )}
-    </svg>
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 40 40"
+        className="h-full w-full pointer-events-none select-none"
+        aria-label={name || "Trader avatar"}
+      >
+        <circle cx="20" cy="20" r="20" fill={pal.bg} />
+        {pal.pattern === "pink-pill" && (
+          <g>
+            <rect x="8.5" y="12.5" width="23" height="15" rx="7.5" fill={pal.accent} />
+            <rect x="13.5" y="16.5" width="4" height="7" rx="2" fill={pal.fg} />
+            <rect x="22.5" y="16.5" width="4" height="7" rx="2" fill={pal.fg} />
+          </g>
+        )}
+        {pal.pattern === "anime" && (
+          <g>
+            <circle cx="20" cy="17" r="7.5" fill={pal.fg} fillOpacity="0.92" />
+            <path d="M11 16c2-7 16-7 18 0-3-3-15-3-18 0z" fill={pal.accent} />
+            <path d="M9 36c1.5-6.5 6-10 11-10s9.5 3.5 11 10" fill={pal.accent} fillOpacity="0.85" />
+            <circle cx="17" cy="17.5" r="1.3" fill={pal.bg} />
+            <circle cx="23" cy="17.5" r="1.3" fill={pal.bg} />
+          </g>
+        )}
+        {pal.pattern === "visor" && (
+          <g>
+            <circle cx="20" cy="20" r="14" fill="none" stroke={pal.accent} strokeOpacity="0.35" strokeWidth="1.5" />
+            <circle cx="20" cy="18" r="8" fill={pal.fg} fillOpacity="0.16" />
+            <rect x="11" y="14.5" width="18" height="6.5" rx="3.2" fill={pal.accent} />
+            <path d="M10 35c2-5.5 6-8 10-8s8 2.5 10 8" fill={pal.accent} fillOpacity="0.45" />
+          </g>
+        )}
+        {pal.pattern === "pixel" && (
+          <g>
+            <rect x="10" y="11" width="20" height="18" rx="4" fill={pal.accent} fillOpacity="0.88" />
+            <rect x="13" y="16" width="5" height="4" fill={pal.bg} />
+            <rect x="22" y="16" width="5" height="4" fill={pal.bg} />
+            <rect x="15" y="23" width="10" height="2.5" fill={pal.bg} />
+          </g>
+        )}
+        {pal.pattern === "orb" && (
+          <g>
+            <circle cx="20" cy="20" r="12" fill={pal.accent} fillOpacity="0.22" />
+            <circle cx="20" cy="16" r="6" fill={pal.accent} />
+            <path d="M10 34c2-5.5 5.5-8 10-8s8 2.5 10 8" fill={pal.fg} fillOpacity="0.85" />
+          </g>
+        )}
+        {pal.pattern === "crest" && (
+          <g>
+            <polygon points="20,7 31,15 27,31 13,31 9,15" fill={pal.accent} fillOpacity="0.25" stroke={pal.accent} strokeWidth="1.5" />
+            <text
+              x="20"
+              y="24"
+              textAnchor="middle"
+              fill={pal.fg}
+              fontSize="11"
+              fontWeight="800"
+              fontFamily="monospace"
+            >
+              {initials}
+            </text>
+          </g>
+        )}
+        {pal.pattern === "geo" && (
+          <g>
+            <polygon points="20,6 33,20 20,34 7,20" fill={pal.accent} fillOpacity="0.24" stroke={pal.accent} strokeWidth="1.5" />
+            <circle cx="20" cy="20" r="5" fill={pal.accent} />
+          </g>
+        )}
+        {pal.pattern === "wave" && (
+          <g>
+            <path d="M4 24 Q12 14 20 22 T36 18 L36 38 L4 38 Z" fill={pal.accent} fillOpacity="0.4" />
+            <path d="M4 28 Q14 20 22 26 T36 24 L36 38 L4 38 Z" fill={pal.accent} fillOpacity="0.85" />
+            <circle cx="27" cy="13" r="3.5" fill={pal.fg} />
+          </g>
+        )}
+      </svg>
+    </span>
   );
 }
 

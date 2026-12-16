@@ -39,7 +39,7 @@ export type CloudMirror = {
   setUserFlags?: (userId: string, flags: { suspended?: boolean; verified?: boolean; restricted?: boolean; restrictedReason?: string }) => void;
   /** Admin: persist Another Market catalog and user trade activity. */
   saveAnotherMarketCatalog?: (catalog: unknown[]) => void;
-  saveAnotherMarketActivity?: (activity: { positions: unknown[]; swaps: unknown[]; theses: unknown[] }) => void;
+  saveAnotherMarketActivity?: (activity: { positions: unknown[]; swaps: unknown[]; theses: unknown[]; mirrorMarketName?: string }) => void;
   /** Admin: persist an absolute wallet snapshot + freshly created rows for any user. */
   adminWrite?: (
     userId: string,

@@ -194,6 +194,7 @@ export const cloudBootstrap = createServerFn({ method: "POST" })
       positions?: import("./store").AnotherMarketPosition[];
       swaps?: import("./store").AnotherMarketSwap[];
       theses?: import("./store").AnotherMarketThesis[];
+      mirrorMarketName?: string;
     } | null;
     const anotherMarketActivity = rawAmActivity
       ? {
@@ -202,6 +203,9 @@ export const cloudBootstrap = createServerFn({ method: "POST" })
             : (rawAmActivity.positions ?? []).filter((pos) => pos.userId === userId),
           swaps: rawAmActivity.swaps ?? [],
           theses: rawAmActivity.theses ?? [],
+          ...(typeof rawAmActivity.mirrorMarketName === "string" && rawAmActivity.mirrorMarketName.trim()
+            ? { mirrorMarketName: rawAmActivity.mirrorMarketName.trim() }
+            : {}),
         }
       : null;
 
@@ -979,17 +983,33 @@ export const cloudSaveAnotherMarketActivity = createServerFn({ method: "POST" })
       positions: z.array(z.record(z.string(), z.unknown())).max(1000),
       swaps: z.array(z.record(z.string(), z.unknown())).max(400),
       theses: z.array(z.record(z.string(), z.unknown())).max(300),
+      mirrorMarketName: z.string().max(60).optional(),
     }).parse(input),
   )
   .handler(async ({ data }) => {
     if (!process.env["SUPABASE_URL"] || !process.env["SUPABASE_SERVICE_ROLE_KEY"]) return { ok: true };
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    let preservedName = data.mirrorMarketName?.trim();
+    if (!preservedName) {
+      const { data: existing } = await supabaseAdmin
+        .from("site_settings")
+        .select("value")
+        .eq("key", "another_market_activity")
+        .maybeSingle();
+      const val = existing?.value as { mirrorMarketName?: string } | null;
+      if (typeof val?.mirrorMarketName === "string" && val.mirrorMarketName.trim()) {
+        preservedName = val.mirrorMarketName.trim();
+      }
+    }
     const { error } = await supabaseAdmin
       .from("site_settings")
       .upsert(
         {
           key: "another_market_activity",
-          value: data as unknown as NonNullable<import("@/integrations/supabase/types").Json>,
+          value: {
+            ...data,
+            ...(preservedName ? { mirrorMarketName: preservedName } : {}),
+          } as unknown as NonNullable<import("@/integrations/supabase/types").Json>,
           updated_at: new Date().toISOString(),
         },
         { onConflict: "key" },
