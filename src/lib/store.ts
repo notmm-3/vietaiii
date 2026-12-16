@@ -774,6 +774,10 @@ type AppState = {
     contactEmail?: string;
     contactPhone?: string;
     mirrorThesisLocked?: boolean;
+    nextMirrorUpdateAt?: number;
+    nextMirrorSwapAt?: number;
+    nextMirrorCoinAddAt?: number;
+    nextMirrorTraderAddAt?: number;
   };
   /** Rotating deposit-address locks: addressId -> { userId, until (epoch ms) }. */
   addressLocks: Record<string, { userId: string; until: number }>;
@@ -1007,7 +1011,7 @@ type AppState = {
   updateProfile: (data: { fullName?: string; phone?: string; twoFA?: boolean }) => void;
   setAvatar: (dataUrl: string) => void;
 
-  tick: () => void;
+  tick: (opts?: { forceMirror?: boolean }) => void;
 };
 
 /** How long a rotating deposit address stays locked to one user. */
@@ -1723,14 +1727,14 @@ const seedMarketTraders: MarketLeaderboardTrader[] = [
 ];
 
 const seedMarketSwaps: AnotherMarketSwap[] = [
-  { id: "sw1", userId: "tr-edwardyyy", handle: "Edwardyyy", marketId: "am-montra", symbol: "MONTRA", side: "buy", amountUsd: 2898.55, price: 0.00939, units: 267200, createdAt: new Date(Date.now() - 18_000).toISOString() },
-  { id: "sw2", userId: "tr-edwardyyy", handle: "Edwardyyy", marketId: "am-montra", symbol: "MONTRA", side: "buy", amountUsd: 2498.75, price: 0.00923, units: 234300, createdAt: new Date(Date.now() - 26_000).toISOString() },
-  { id: "sw3", userId: "tr-edwardyyy", handle: "Edwardyyy", marketId: "am-montra", symbol: "MONTRA", side: "buy", amountUsd: 9995.0, price: 0.00915, units: 945600, createdAt: new Date(Date.now() - 34_000).toISOString() },
-  { id: "sw4", userId: "tr-inyourwalls", handle: "inyourwalls", marketId: "am-looksmax", symbol: "LOOKSMAX", side: "buy", amountUsd: 14500, price: 0.000324, units: 44753086, createdAt: new Date(Date.now() - 42_000).toISOString() },
-  { id: "sw5", userId: "tr-ethermonk", handle: "ether_monk", marketId: "am-weights", symbol: "WEIGHTS", side: "buy", amountUsd: 8200, price: 0.000391, units: 20971867, createdAt: new Date(Date.now() - 82_000).toISOString() },
-  { id: "sw6", userId: "tr-ogle", handle: "ogle", marketId: "am-skynet", symbol: "SKYNET", side: "buy", amountUsd: 11400, price: 0.000372, units: 30645161, createdAt: new Date(Date.now() - 165_000).toISOString() },
-  { id: "sw7", userId: "tr-duecyan", handle: "DueCyanAsp", marketId: "am-glorp", symbol: "GLORP", side: "buy", amountUsd: 5400, price: 0.000128, units: 42187500, createdAt: new Date(Date.now() - 280_000).toISOString() },
-  { id: "sw8", userId: "tr-kevnmarker", handle: "kevnmarker", marketId: "am-btc-perp", symbol: "BTC-PERP", side: "buy", amountUsd: 32000, price: 46410.0, units: 0.6895, createdAt: new Date(Date.now() - 420_000).toISOString() },
+  { id: "sw1", userId: "tr-edwardyyy", handle: "Edwardyyy", marketId: "am-montra", symbol: "MONTRA", side: "buy", amountUsd: 2898.55, price: 0.00939, units: 267200, createdAt: new Date(Date.now() - 2 * 3_600_000 - 18 * 60_000).toISOString() },
+  { id: "sw2", userId: "tr-edwardyyy", handle: "Edwardyyy", marketId: "am-montra", symbol: "MONTRA", side: "buy", amountUsd: 2498.75, price: 0.00923, units: 234300, createdAt: new Date(Date.now() - 4 * 3_600_000 - 40 * 60_000).toISOString() },
+  { id: "sw3", userId: "tr-edwardyyy", handle: "Edwardyyy", marketId: "am-montra", symbol: "MONTRA", side: "buy", amountUsd: 9995.0, price: 0.00915, units: 945600, createdAt: new Date(Date.now() - 7 * 3_600_000 - 12 * 60_000).toISOString() },
+  { id: "sw4", userId: "tr-inyourwalls", handle: "inyourwalls", marketId: "am-looksmax", symbol: "LOOKSMAX", side: "buy", amountUsd: 14500, price: 0.000324, units: 44753086, createdAt: new Date(Date.now() - 9 * 3_600_000 - 50 * 60_000).toISOString() },
+  { id: "sw5", userId: "tr-ethermonk", handle: "ether_monk", marketId: "am-weights", symbol: "WEIGHTS", side: "buy", amountUsd: 8200, price: 0.000391, units: 20971867, createdAt: new Date(Date.now() - 12 * 3_600_000 - 25 * 60_000).toISOString() },
+  { id: "sw6", userId: "tr-ogle", handle: "ogle", marketId: "am-skynet", symbol: "SKYNET", side: "buy", amountUsd: 11400, price: 0.000372, units: 30645161, createdAt: new Date(Date.now() - 15 * 3_600_000 - 10 * 60_000).toISOString() },
+  { id: "sw7", userId: "tr-duecyan", handle: "DueCyanAsp", marketId: "am-glorp", symbol: "GLORP", side: "buy", amountUsd: 5400, price: 0.000128, units: 42187500, createdAt: new Date(Date.now() - 18 * 3_600_000 - 45 * 60_000).toISOString() },
+  { id: "sw8", userId: "tr-kevnmarker", handle: "kevnmarker", marketId: "am-btc-perp", symbol: "BTC-PERP", side: "buy", amountUsd: 32000, price: 46410.0, units: 0.6895, createdAt: new Date(Date.now() - 22 * 3_600_000).toISOString() },
 ];
 
 const seedMarketTheses: AnotherMarketThesis[] = [
@@ -4613,8 +4617,9 @@ export const useStore = create<AppState>()(
         set({ users: s.users.map((u) => u.id === uid2 ? { ...u, avatar: dataUrl } : u) });
       },
 
-      tick: () => {
+      tick: (opts) => {
         const s = get();
+        const forceMirror = !!opts?.forceMirror;
         // weekly organic growth of public subscriber/investor counters
         const weekMs = 7 * 24 * 60 * 60 * 1000;
         const growth: { bots?: Bot[]; miningPlans?: MiningPlan[]; investmentPlans?: InvestmentPlan[]; settings?: typeof s.settings } = {};
@@ -4659,35 +4664,66 @@ export const useStore = create<AppState>()(
           wallets[t.userId] = { ...w, balance: w.balance + t.amount + pnl, totalProfit: w.totalProfit + Math.max(0, pnl) };
           return { ...t, pnl, status: (win ? "win" : "loss") as Trade["status"] };
         });
-        let newMarketServices = sanitizeMarketServices(s.marketServices).map((m) => {
-          if (!m.active) return m;
-          const volFactor = m.mcap < 10_000_000 ? 0.028 : 0.011;
-          // Balanced auto-increase & auto-decrease price swings
-          const step = (Math.random() - 0.495) * volFactor;
-          const curPrice = Math.max(1e-7, finiteOr(m.price, 1));
-          const nextPrice = Math.max(1e-7, curPrice * (1 + step));
-          const ratio = nextPrice / curPrice;
-          const addBuy = Math.random() > 0.36 ? Math.floor(1 + Math.random() * 5) : 0;
-          const addSell = Math.random() > 0.38 ? Math.floor(1 + Math.random() * 5) : 0;
-          const volPulse = (addBuy + addSell) * (m.mcap < 5_000_000 ? 480 : 4200);
-          const holderDelta = Math.random() > 0.72 ? 1 : Math.random() < 0.14 && m.holders > 120 ? -1 : 0;
-          return {
-            ...m,
-            price: nextPrice,
-            mcap: Math.max(1000, Math.round(finiteOr(m.mcap, 10_000_000) * ratio)),
-            holders: Math.max(100, finiteOr(m.holders, 500) + holderDelta),
-            vol24h: Math.round(finiteOr(m.vol24h, 50_000) + volPulse),
-            buys24h: finiteOr(m.buys24h, 0) + addBuy,
-            sells24h: finiteOr(m.sells24h, 0) + addSell,
-            traders24h: finiteOr(m.traders24h, 0) + (addBuy > 2 ? 1 : 0),
-            pct5m: Number((finiteOr(m.pct5m, 0) + step * 100 * 0.65).toFixed(2)),
-            pct1h: Number((finiteOr(m.pct1h, 0) + step * 100 * 0.4).toFixed(2)),
-            pct24h: Number((finiteOr(m.pct24h, 0) + step * 100 * 0.3).toFixed(2)),
-          };
-        });
 
-        // Periodically auto-launch an unseen unknown coin/memecoin/perp so discovery stays live
-        if (Math.random() < 0.25) {
+        const randRange = (minMs: number, maxMs: number) => minMs + Math.round(Math.random() * (maxMs - minMs));
+        const curSettings = growth.settings ?? s.settings;
+        const schedulePatch: Partial<typeof s.settings> = {};
+
+        // Initialize randomized cooldowns on first run so Mirror Market never spams updates/swaps immediately
+        const curNextUpdateAt = curSettings.nextMirrorUpdateAt ?? 0;
+        const curNextSwapAt = curSettings.nextMirrorSwapAt ?? 0;
+        const curNextCoinAt = curSettings.nextMirrorCoinAddAt ?? 0;
+        const curNextTraderAt = curSettings.nextMirrorTraderAddAt ?? 0;
+
+        if (!curNextUpdateAt) schedulePatch.nextMirrorUpdateAt = nowMs + randRange(16_000, 42_000);
+        if (!curNextSwapAt) schedulePatch.nextMirrorSwapAt = nowMs + randRange(2 * 3_600_000, 5 * 3_600_000);
+        if (!curNextCoinAt) schedulePatch.nextMirrorCoinAddAt = nowMs + randRange(5 * 60_000, 14 * 60_000);
+        if (!curNextTraderAt) schedulePatch.nextMirrorTraderAddAt = nowMs + randRange(3 * 60_000, 9 * 60_000);
+
+        const dueMirrorUpdate = forceMirror || (curNextUpdateAt > 0 && nowMs >= curNextUpdateAt);
+        const dueMirrorSwap = curNextSwapAt > 0 && nowMs >= curNextSwapAt;
+        const dueMirrorCoinAdd = curNextCoinAt > 0 && nowMs >= curNextCoinAt;
+        const dueMirrorTraderAdd = curNextTraderAt > 0 && nowMs >= curNextTraderAt;
+
+        let newMarketServices = sanitizeMarketServices(s.marketServices);
+        let newMarketSwaps = sanitizeMarketSwaps(s.marketSwaps);
+        let newMarketTraders = sanitizeMarketTraders(s.marketTraders);
+        let newMarketClans = sanitizeMarketClans(s.marketClans);
+
+        if (dueMirrorUpdate) {
+          schedulePatch.nextMirrorUpdateAt = nowMs + randRange(18_000, 52_000);
+
+          // Organic random subset market nudges (up & down, subtle & realistic)
+          newMarketServices = newMarketServices.map((m) => {
+            if (!m.active || Math.random() > 0.42) return m;
+            const volFactor = m.mcap < 10_000_000 ? 0.016 : 0.007;
+            const step = (Math.random() - 0.495) * volFactor;
+            const curPrice = Math.max(1e-7, finiteOr(m.price, 1));
+            const nextPrice = Math.max(1e-7, curPrice * (1 + step));
+            const ratio = nextPrice / curPrice;
+            const addBuy = Math.random() > 0.78 ? 1 : 0;
+            const addSell = Math.random() > 0.8 ? 1 : 0;
+            const volPulse = (addBuy + addSell) * (m.mcap < 5_000_000 ? 420 : 2800);
+            const holderDelta = Math.random() > 0.86 ? 1 : Math.random() < 0.08 && m.holders > 120 ? -1 : 0;
+            return {
+              ...m,
+              price: nextPrice,
+              mcap: Math.max(1000, Math.round(finiteOr(m.mcap, 10_000_000) * ratio)),
+              holders: Math.max(100, finiteOr(m.holders, 500) + holderDelta),
+              vol24h: Math.round(finiteOr(m.vol24h, 50_000) + volPulse),
+              buys24h: finiteOr(m.buys24h, 0) + addBuy,
+              sells24h: finiteOr(m.sells24h, 0) + addSell,
+              traders24h: finiteOr(m.traders24h, 0) + (addBuy > 0 && Math.random() > 0.5 ? 1 : 0),
+              pct5m: Number((finiteOr(m.pct5m, 0) + step * 100 * 0.5).toFixed(2)),
+              pct1h: Number((finiteOr(m.pct1h, 0) + step * 100 * 0.3).toFixed(2)),
+              pct24h: Number((finiteOr(m.pct24h, 0) + step * 100 * 0.2).toFixed(2)),
+            };
+          });
+        }
+
+        // Auto-add an unseen unknown coin/memecoin/perp on a randomized multi-minute schedule (never constant)
+        if (dueMirrorCoinAdd) {
+          schedulePatch.nextMirrorCoinAddAt = nowMs + randRange(6 * 60_000, 18 * 60_000);
           const existingSyms = new Set(newMarketServices.map((m) => m.symbol.toUpperCase()));
           const basePrefix = pick(OBSCURE_PREFIXES);
           const symBase = `${basePrefix}${Math.floor(10 + Math.random() * 89)}`;
@@ -4739,80 +4775,88 @@ export const useStore = create<AppState>()(
           }
         }
 
-        // Auto-generate live trades strictly for Mirror Market leaderboard traders (NEVER users with accounts)
         const activePool = newMarketServices.filter((m) => m.active);
-        const tradersPool = sanitizeMarketTraders(s.marketTraders);
-        let newMarketSwaps = sanitizeMarketSwaps(s.marketSwaps);
         const liveTradeActorIds = new Set<string>();
-        if (activePool.length > 0 && tradersPool.length > 0) {
-          const swapBurst = Math.random() > 0.55 ? 2 : 1;
-          for (let b = 0; b < swapBurst; b++) {
-            const pickedMkt = pick(activePool);
-            const pickedTrader = pick(tradersPool);
-            const side: "buy" | "sell" = Math.random() > 0.42 ? "buy" : "sell";
-            const amountUsd = Math.round(120 + Math.random() * (pickedMkt.mcap < 5_000_000 ? 6400 : 28000));
-            const liveSwap: AnotherMarketSwap = {
-              id: `sw-${uid()}`,
-              userId: pickedTrader.id,
-              handle: pickedTrader.handle,
-              marketId: pickedMkt.id,
-              symbol: pickedMkt.symbol,
-              side,
-              amountUsd,
-              price: pickedMkt.price,
-              units: amountUsd / Math.max(1e-9, pickedMkt.price),
-              createdAt: now(),
-            };
-            newMarketSwaps = [liveSwap, ...newMarketSwaps].slice(0, 180);
-            liveTradeActorIds.add(pickedTrader.id);
-          }
+
+        // Organic swaps happen hours apart (2 to 5 hours random cadence, NEVER every few seconds), strictly for leaderboard traders
+        if (dueMirrorSwap && activePool.length > 0 && newMarketTraders.length > 0) {
+          schedulePatch.nextMirrorSwapAt = nowMs + randRange(2 * 3_600_000, 5 * 3_600_000);
+          const pickedMkt = pick(activePool);
+          const pickedTrader = pick(newMarketTraders);
+          const side: "buy" | "sell" = Math.random() > 0.42 ? "buy" : "sell";
+          const amountUsd = Math.round(120 + Math.random() * (pickedMkt.mcap < 5_000_000 ? 6400 : 28000));
+          const liveSwap: AnotherMarketSwap = {
+            id: `sw-${uid()}`,
+            userId: pickedTrader.id,
+            handle: pickedTrader.handle,
+            marketId: pickedMkt.id,
+            symbol: pickedMkt.symbol,
+            side,
+            amountUsd,
+            price: pickedMkt.price,
+            units: amountUsd / Math.max(1e-9, pickedMkt.price),
+            createdAt: now(),
+          };
+          newMarketSwaps = [liveSwap, ...newMarketSwaps].slice(0, 180);
+          liveTradeActorIds.add(pickedTrader.id);
         }
 
-        // Auto-increase & auto-decrease PnL/equity, increment tradesCount for active actors, and gradually grow followers & following
-        let newMarketTraders = tradersPool.map((tr) => {
-          const swingScale = Math.random() > 0.8 ? 0.024 : 0.0065;
-          const delta = (Math.random() - 0.485) * Math.max(240, tr.equityValue * swingScale);
-          const nextEq = Math.max(350, tr.equityValue + delta);
-          const nextSeries = [...tr.equitySeries.slice(-15), Number(nextEq.toFixed(2))];
-          const didTrade = liveTradeActorIds.has(tr.id) || Math.random() > 0.52;
+        if (dueMirrorUpdate || liveTradeActorIds.size > 0) {
+          // Organic PnL/equity nudges on a random subset of traders, tradesCount only when a real swap occurs, and gradual follower growth
+          newMarketTraders = newMarketTraders.map((tr) => {
+            const isActor = liveTradeActorIds.has(tr.id);
+            const nudgeThisCycle = dueMirrorUpdate && Math.random() < 0.45;
+            if (!isActor && !nudgeThisCycle) return tr;
 
-          // Gradual organic growth for followers & following (newly created 0-follower traders climb 0 -> 1 -> 2 -> ...)
-          const followerStep =
-            tr.followers < 40
-              ? (Math.random() > 0.52 ? 1 : 0)
-              : Math.random() > 0.48
-                ? Math.floor(1 + Math.random() * 3)
-                : Math.random() < 0.14 && tr.followers > 20
-                  ? -1
+            const swingScale = Math.random() > 0.85 ? 0.016 : 0.0045;
+            const delta = nudgeThisCycle
+              ? (Math.random() - 0.485) * Math.max(160, tr.equityValue * swingScale)
+              : 0;
+            const nextEq = Math.max(350, tr.equityValue + delta);
+            const nextSeries = nudgeThisCycle
+              ? [...tr.equitySeries.slice(-15), Number(nextEq.toFixed(2))]
+              : tr.equitySeries;
+
+            const followerStep = !nudgeThisCycle
+              ? 0
+              : tr.followers < 40
+                ? (Math.random() > 0.7 ? 1 : 0)
+                : Math.random() > 0.74
+                  ? Math.floor(1 + Math.random() * 2)
+                  : Math.random() < 0.1 && tr.followers > 20
+                    ? -1
+                    : 0;
+            const followingStep = !nudgeThisCycle
+              ? 0
+              : tr.following < 25
+                ? (Math.random() > 0.78 ? 1 : 0)
+                : Math.random() > 0.9
+                  ? 1
                   : 0;
-          const followingStep =
-            tr.following < 25
-              ? (Math.random() > 0.62 ? 1 : 0)
-              : Math.random() > 0.85
+            const mutualStep =
+              nudgeThisCycle && tr.followers >= 2 && tr.following >= 2 && tr.mutuals < 18 && Math.random() > 0.94
                 ? 1
                 : 0;
-          const mutualStep =
-            tr.followers >= 2 && tr.following >= 2 && tr.mutuals < 18 && Math.random() > 0.92
-              ? 1
-              : 0;
 
-          return {
-            ...tr,
-            pnl24h: Number((tr.pnl24h + delta).toFixed(2)),
-            pnl7d: Number((tr.pnl7d + delta).toFixed(2)),
-            pnl30d: Number((tr.pnl30d + delta).toFixed(2)),
-            pnlAll: Number((tr.pnlAll + delta).toFixed(2)),
-            equityValue: Number(nextEq.toFixed(2)),
-            tradesCount: tr.tradesCount + (didTrade ? 1 : 0),
-            followers: Math.max(0, tr.followers + followerStep),
-            following: Math.max(0, tr.following + followingStep),
-            mutuals: Math.max(0, tr.mutuals + mutualStep),
-            equitySeries: nextSeries,
-          };
-        });
+            return {
+              ...tr,
+              pnl24h: Number((tr.pnl24h + delta).toFixed(2)),
+              pnl7d: Number((tr.pnl7d + delta).toFixed(2)),
+              pnl30d: Number((tr.pnl30d + delta).toFixed(2)),
+              pnlAll: Number((tr.pnlAll + delta).toFixed(2)),
+              equityValue: Number(nextEq.toFixed(2)),
+              tradesCount: tr.tradesCount + (isActor ? 1 : 0),
+              followers: Math.max(0, tr.followers + followerStep),
+              following: Math.max(0, tr.following + followingStep),
+              mutuals: Math.max(0, tr.mutuals + mutualStep),
+              equitySeries: nextSeries,
+            };
+          });
+        }
 
-        // Periodically add new traders starting WITHOUT followers (0 followers, 0 following) and rotate leaderboard traders
-        if (Math.random() < 0.32 && activePool.length > 0) {
+        // Auto-add new traders starting WITHOUT followers on a randomized multi-minute schedule
+        if (dueMirrorTraderAdd && activePool.length > 0) {
+          schedulePatch.nextMirrorTraderAddAt = nowMs + randRange(3 * 60_000, 10 * 60_000);
           const usedHandles = new Set(newMarketTraders.map((t) => t.handle.toLowerCase()));
           const candidateHandle = `${pick(TRADER_HANDLES)}_${Math.floor(10 + Math.random() * 899)}`;
           if (!usedHandles.has(candidateHandle.toLowerCase())) {
@@ -4855,7 +4899,6 @@ export const useStore = create<AppState>()(
               followedByUserIds: [],
             };
             newMarketTraders = [newTrader, ...newMarketTraders];
-            // Keep leaderboard dynamic and rotating cleanly up to 28 entries without dropping the brand-new 0-follower entrant
             while (newMarketTraders.length > 28) {
               const dropIdx = newMarketTraders.findIndex(
                 (t) =>
@@ -4876,7 +4919,6 @@ export const useStore = create<AppState>()(
               if (fallbackIdx >= 0) {
                 newMarketTraders.splice(fallbackIdx, 1);
               } else {
-                // Pop the lowest-ranked non-pinned entry if all others are seeds
                 const lastLiveIdx = newMarketTraders.length - 1;
                 if (newMarketTraders[lastLiveIdx]?.id === newTrader.id && lastLiveIdx > 0) {
                   newMarketTraders.splice(lastLiveIdx - 1, 1);
@@ -4888,17 +4930,20 @@ export const useStore = create<AppState>()(
           }
         }
 
-        // Re-rank leaderboard traders dynamically as PnL increases & decreases
-        newMarketTraders = [...newMarketTraders].sort((a, b) => b.pnl24h - a.pnl24h);
-
-        const newMarketClans = sanitizeMarketClans(s.marketClans).map((cl) => {
-          const clanDelta = (Math.random() - 0.45) * 1400;
-          return {
-            ...cl,
-            members: cl.members + (Math.random() > 0.88 ? 1 : 0),
-            pnlUsd: Math.round(Math.max(15000, cl.pnlUsd + clanDelta)),
-          };
-        });
+        if (dueMirrorUpdate || dueMirrorTraderAdd) {
+          newMarketTraders = [...newMarketTraders].sort((a, b) => b.pnl24h - a.pnl24h);
+          if (dueMirrorUpdate) {
+            newMarketClans = newMarketClans.map((cl) => {
+              if (Math.random() > 0.45) return cl;
+              const clanDelta = (Math.random() - 0.46) * 900;
+              return {
+                ...cl,
+                members: cl.members + (Math.random() > 0.94 ? 1 : 0),
+                pnlUsd: Math.round(Math.max(15000, cl.pnlUsd + clanDelta)),
+              };
+            });
+          }
+        }
 
         const newMarketPositions = sanitizeMarketPositions(s.marketPositions).map((pos) => {
           if (!pos.active || pos.paused) return pos;
@@ -4911,6 +4956,12 @@ export const useStore = create<AppState>()(
           const nextVal = Math.max(0, finiteOr(pos.amountUsd, 0) * (1 + signedMove * Math.max(1, finiteOr(pos.leverage, 1))) + (finiteOr(pos.currentValue, pos.amountUsd) - finiteOr(pos.amountUsd, 0)) * 0.25 + yieldTick);
           return { ...pos, currentValue: Number.isFinite(nextVal) ? nextVal : pos.amountUsd };
         });
+
+        const nextSettings =
+          Object.keys(schedulePatch).length > 0 || growth.settings
+            ? { ...curSettings, ...schedulePatch }
+            : undefined;
+
         set({
           botActivations: newActivations,
           copyPositions: newCopy,
@@ -4924,6 +4975,7 @@ export const useStore = create<AppState>()(
           marketClans: newMarketClans,
           wallets,
           ...growth,
+          ...(nextSettings ? { settings: nextSettings } : {}),
         });
       },
     }),

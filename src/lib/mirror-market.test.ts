@@ -79,13 +79,20 @@ describe("Mirror Market catalog, leaderboard, and live simulation", () => {
     expect(restrictedRes.error).toMatch(/Restricted/i);
   });
 
-  it("runs tick() cleanly without NaN and appends live swaps", () => {
+  it("runs tick() cleanly without spamming swaps immediately and schedules multi-hour swap intervals", () => {
     const beforeSwaps = useStore.getState().marketSwaps.length;
+    const nowBefore = Date.now();
     for (let i = 0; i < 4; i++) {
       useStore.getState().tick();
     }
     const after = useStore.getState();
-    expect(after.marketSwaps.length).toBeGreaterThanOrEqual(beforeSwaps);
+    // Rapid consecutive ticks should NOT spam swaps right away
+    expect(after.marketSwaps.length).toBe(beforeSwaps);
+    // Next swap should be scheduled hours out (at least 2 hours)
+    expect((after.settings.nextMirrorSwapAt ?? 0) - nowBefore).toBeGreaterThanOrEqual(2 * 3_600_000 - 1000);
+    // Next update should be scheduled dynamically (16-42s out)
+    expect((after.settings.nextMirrorUpdateAt ?? 0) - nowBefore).toBeGreaterThanOrEqual(15_000);
+
     for (const m of after.marketServices) {
       expect(Number.isFinite(m.price)).toBe(true);
       expect(Number.isFinite(m.mcap)).toBe(true);
@@ -190,7 +197,7 @@ describe("Mirror Market catalog, leaderboard, and live simulation", () => {
     });
 
     for (let i = 0; i < 20; i++) {
-      useStore.getState().tick();
+      useStore.getState().tick({ forceMirror: true });
     }
 
     const updated = useStore.getState().marketTraders;

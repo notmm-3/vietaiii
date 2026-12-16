@@ -455,13 +455,23 @@ function MirrorMarketPage() {
     sidebarCtx?.setOpenMobile(false);
   }, [sidebarCtx]);
 
-  // Keep Mirror Market live and active continuously while open
+  // Keep Mirror Market active with randomized non-consistent timing (swaps stay hours apart)
   useEffect(() => {
-    tick();
-    const timer = window.setInterval(() => {
-      tick();
-    }, 2500);
-    return () => window.clearInterval(timer);
+    let cancelled = false;
+    let timerId: number | undefined;
+    const scheduleNext = () => {
+      const delayMs = 18_000 + Math.round(Math.random() * 28_000);
+      timerId = window.setTimeout(() => {
+        if (cancelled) return;
+        tick();
+        scheduleNext();
+      }, delayMs);
+    };
+    scheduleNext();
+    return () => {
+      cancelled = true;
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    };
   }, [tick]);
 
   // Mobile landscape mode detection + safe native orientation lock attempt
@@ -559,6 +569,72 @@ function MirrorMarketPage() {
   const [replayShowThesis, setReplayShowThesis] = useState(true);
   const [replayTxPage, setReplayTxPage] = useState(1);
   const [replayHoverIdx, setReplayHoverIdx] = useState<number | null>(null);
+
+  // Adjustable bottom Holders / Swaps / Thesis sheet over stationary chart
+  const chartStageRef = useRef<HTMLDivElement>(null);
+  const [activityPanelHeight, setActivityPanelHeight] = useState<number>(255);
+  const [hasUserResizedPanel, setHasUserResizedPanel] = useState(false);
+  const [isResizingPanel, setIsResizingPanel] = useState(false);
+
+  useEffect(() => {
+    const el = chartStageRef.current;
+    if (!el) return;
+    const syncBounds = () => {
+      const stageH = el.clientHeight;
+      if (stageH <= 0) return;
+      const maxH = Math.max(200, stageH - 4);
+      setActivityPanelHeight((prev) => {
+        if (!hasUserResizedPanel) {
+          return Math.max(190, Math.min(maxH, stageH - 340));
+        }
+        return Math.max(54, Math.min(maxH, prev));
+      });
+    };
+    syncBounds();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(syncBounds);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [hasUserResizedPanel, selected?.id]);
+
+  const adjustPanelHeight = (deltaPx: number) => {
+    const stageH = chartStageRef.current?.clientHeight ?? 600;
+    const maxH = Math.max(220, stageH - 4);
+    setHasUserResizedPanel(true);
+    setActivityPanelHeight((prev) => Math.round(Math.max(54, Math.min(maxH, prev + deltaPx))));
+  };
+
+  const togglePanelExpand = () => {
+    const stageH = chartStageRef.current?.clientHeight ?? 600;
+    const maxH = Math.max(220, stageH - 4);
+    const defaultH = Math.max(190, Math.min(maxH, stageH - 340));
+    setHasUserResizedPanel(true);
+    setActivityPanelHeight((prev) => (prev > defaultH + 48 ? defaultH : maxH));
+  };
+
+  const startPanelDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = activityPanelHeight;
+    const stageH = chartStageRef.current?.clientHeight ?? 600;
+    const maxH = Math.max(220, stageH - 4);
+    setHasUserResizedPanel(true);
+    setIsResizingPanel(true);
+
+    const onMove = (ev: PointerEvent) => {
+      const nextH = Math.round(Math.max(54, Math.min(maxH, startH + (startY - ev.clientY))));
+      setActivityPanelHeight(nextH);
+    };
+    const onUp = () => {
+      setIsResizingPanel(false);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
 
   // Right-corner hideable "Users Trades" floating button + panel
   const [cornerHidden, setCornerHidden] = useState(false);
@@ -1597,9 +1673,9 @@ function MirrorMarketPage() {
           </aside>
 
           {/* CENTER PANEL — Either Holder Trade Replay OR Trader Profile OR Trading Chart Terminal */}
-          <section className="flex min-w-0 flex-col min-h-0 overflow-y-auto bg-[#0B0E14] h-full">
+          <section className="flex min-w-0 flex-col min-h-0 overflow-hidden bg-[#0B0E14] h-full">
             {showingReplayView && activeReplayHolder && selected ? (
-              <div className="flex flex-1 flex-col bg-[#0B0E14]">
+              <div className="flex flex-1 min-h-0 flex-col overflow-y-auto bg-[#0B0E14]">
                 {/* Replay Top Header: Avatar + Name > | Share | Follow | Close */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 bg-[#0F131C] px-4 py-2.5">
                   <button
@@ -2018,7 +2094,7 @@ function MirrorMarketPage() {
                 )}
               </div>
             ) : showingLeaderboardView && selectedTrader ? (
-              <div className="flex flex-col">
+              <div className="flex flex-1 min-h-0 flex-col overflow-y-auto">
                 {/* Profile Cover Photo Banner (sits strictly behind avatar row so nothing is blocked) */}
                 <div className="relative z-0 h-28 w-full overflow-hidden border-b border-slate-800/70 bg-[radial-gradient(circle_at_20%_25%,rgba(16,185,129,0.22),transparent_48%),radial-gradient(circle_at_80%_20%,rgba(99,102,241,0.22),transparent_45%),linear-gradient(120deg,#0D131F_0%,#111B29_52%,#0B1018_100%)]">
                   <div className="absolute right-4 top-3 z-0 flex items-center gap-1.5 rounded-md border border-emerald-500/30 bg-[#0B0E14]/80 px-2.5 py-1 text-[11px] font-medium text-emerald-400 backdrop-blur-sm">
@@ -2301,7 +2377,7 @@ function MirrorMarketPage() {
                 </div>
               </div>
             ) : selected ? (
-              <>
+              <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
                 {/* Pair Header & Stats */}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 px-4 py-3">
                   <div className="flex items-center gap-3">
@@ -2440,61 +2516,70 @@ function MirrorMarketPage() {
                   </div>
                 </div>
 
-                {/* OHLC Hover Strip */}
-                {activeCandle && chartStats && (
-                  <div className="flex flex-wrap items-center gap-4 border-b border-slate-800/60 bg-[#0B0E14] px-4 py-1.5 text-[11px] tabular-nums text-slate-400">
-                    <span className="font-semibold text-slate-200">
-                      {selected.pair} · {timeframe}
-                    </span>
-                    <span>
-                      O{" "}
-                      <strong className="text-slate-200">
-                        {chartMode === "mcap"
-                          ? formatCompactUsd(activeCandle.open * chartStats.factor)
-                          : formatSpotPrice(activeCandle.open)}
-                      </strong>
-                    </span>
-                    <span>
-                      H{" "}
-                      <strong className="text-emerald-400">
-                        {chartMode === "mcap"
-                          ? formatCompactUsd(activeCandle.high * chartStats.factor)
-                          : formatSpotPrice(activeCandle.high)}
-                      </strong>
-                    </span>
-                    <span>
-                      L{" "}
-                      <strong className="text-rose-400">
-                        {chartMode === "mcap"
-                          ? formatCompactUsd(activeCandle.low * chartStats.factor)
-                          : formatSpotPrice(activeCandle.low)}
-                      </strong>
-                    </span>
-                    <span>
-                      C{" "}
-                      <strong
-                        className={
-                          activeCandle.close >= activeCandle.open
-                            ? "text-emerald-400"
-                            : "text-rose-400"
-                        }
-                      >
-                        {chartMode === "mcap"
-                          ? formatCompactUsd(activeCandle.close * chartStats.factor)
-                          : formatSpotPrice(activeCandle.close)}
-                      </strong>
-                    </span>
-                    <span>
-                      Vol{" "}
-                      <strong className="text-slate-200">
-                        {formatCompactUsd(activeCandle.volume)}
-                      </strong>
-                    </span>
-                  </div>
-                )}
+                {/* Chart + Adjustable Bottom Holders / Swaps / Thesis Stage */}
+                <div
+                  ref={chartStageRef}
+                  className={`relative flex-1 min-h-[380px] overflow-hidden bg-[#090C12] ${
+                    isResizingPanel ? "select-none" : ""
+                  }`}
+                >
+                  {/* Stationary Chart Layer — pinned at top so moving Holders up never pushes the chart upward */}
+                  <div className="absolute inset-x-0 top-0 z-0 flex flex-col bg-[#090C12]">
+                    {/* OHLC Hover Strip */}
+                    {activeCandle && chartStats && (
+                      <div className="flex flex-wrap items-center gap-4 border-b border-slate-800/60 bg-[#0B0E14] px-4 py-1.5 text-[11px] tabular-nums text-slate-400">
+                        <span className="font-semibold text-slate-200">
+                          {selected.pair} · {timeframe}
+                        </span>
+                        <span>
+                          O{" "}
+                          <strong className="text-slate-200">
+                            {chartMode === "mcap"
+                              ? formatCompactUsd(activeCandle.open * chartStats.factor)
+                              : formatSpotPrice(activeCandle.open)}
+                          </strong>
+                        </span>
+                        <span>
+                          H{" "}
+                          <strong className="text-emerald-400">
+                            {chartMode === "mcap"
+                              ? formatCompactUsd(activeCandle.high * chartStats.factor)
+                              : formatSpotPrice(activeCandle.high)}
+                          </strong>
+                        </span>
+                        <span>
+                          L{" "}
+                          <strong className="text-rose-400">
+                            {chartMode === "mcap"
+                              ? formatCompactUsd(activeCandle.low * chartStats.factor)
+                              : formatSpotPrice(activeCandle.low)}
+                          </strong>
+                        </span>
+                        <span>
+                          C{" "}
+                          <strong
+                            className={
+                              activeCandle.close >= activeCandle.open
+                                ? "text-emerald-400"
+                                : "text-rose-400"
+                            }
+                          >
+                            {chartMode === "mcap"
+                              ? formatCompactUsd(activeCandle.close * chartStats.factor)
+                              : formatSpotPrice(activeCandle.close)}
+                          </strong>
+                        </span>
+                        <span>
+                          Vol{" "}
+                          <strong className="text-slate-200">
+                            {formatCompactUsd(activeCandle.volume)}
+                          </strong>
+                        </span>
+                      </div>
+                    )}
 
-                {/* Interactive SVG Candlestick & Volume Chart */}
-                <div className="relative h-[310px] w-full shrink-0 bg-[#090C12] px-2 pt-2">
+                    {/* Interactive SVG Candlestick & Volume Chart */}
+                    <div className="relative h-[310px] w-full shrink-0 bg-[#090C12] px-2 pt-2">
                   {chartStats && (
                     <svg
                       viewBox="0 0 800 280"
@@ -2682,81 +2767,119 @@ function MirrorMarketPage() {
                       })()}
                     </svg>
                   )}
-                </div>
-
-                {/* Bottom Interactive Holders / Swaps / Thesis Panel */}
-                <div className="flex-1 border-t border-slate-800/80 bg-[#0D1118]">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 px-4 py-2">
-                    <div className="flex items-center gap-1">
-                      {(
-                        [
-                          {
-                            id: "holders",
-                            label: `Holders (${safeNum(selected.holders).toLocaleString()})`,
-                          },
-                          { id: "swaps", label: "Swaps" },
-                          {
-                            id: "thesis",
-                            label: mirrorThesisLocked
-                              ? "Thesis (Locked)"
-                              : `Thesis (${visibleTheses.length})`,
-                          },
-                        ] as const
-                      ).map((tab) => (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          onClick={() => setActivityTab(tab.id)}
-                          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition ${
-                            activityTab === tab.id
-                              ? "bg-slate-800 text-white"
-                              : "text-slate-400 hover:text-slate-200"
-                          }`}
-                        >
-                          {tab.id === "thesis" && mirrorThesisLocked && (
-                            <Lock className="h-3 w-3 text-amber-400" />
-                          )}
-                          {tab.label}
-                        </button>
-                      ))}
                     </div>
-
-                    {activityTab === "thesis" && !mirrorThesisLocked && (
-                      <div className="flex items-center gap-3 text-[11px] text-slate-400">
-                        <label className="flex cursor-pointer items-center gap-1.5">
-                          <input
-                            type="checkbox"
-                            checked={thesisOnly}
-                            onChange={(e) => setThesisOnly(e.target.checked)}
-                            className="accent-emerald-500"
-                          />
-                          {selected.symbol} only
-                        </label>
-                        <label className="flex cursor-pointer items-center gap-1.5">
-                          <input
-                            type="checkbox"
-                            checked={followingOnly}
-                            onChange={(e) => setFollowingOnly(e.target.checked)}
-                            className="accent-emerald-500"
-                          />
-                          My notes only
-                        </label>
-                      </div>
-                    )}
                   </div>
 
-                  {/* Thesis Locked Blank Dark Screen With Padlock Icon */}
-                  {activityTab === "thesis" && mirrorThesisLocked ? (
+                  {/* Adjustable Overlay Box for Holders / Swaps / Thesis */}
+                  <div
+                    style={{ height: `${activityPanelHeight}px` }}
+                    className="absolute inset-x-0 bottom-0 z-20 flex flex-col rounded-t-xl border-t border-slate-700/80 bg-[#0D1118] shadow-[0_-12px_32px_rgba(0,0,0,0.65)]"
+                  >
+                    {/* Centered Pill Drag Handle */}
                     <div
-                      data-testid="thesis-locked-screen"
-                      className="flex min-h-[260px] flex-col items-center justify-center bg-[#07090D] p-8"
+                      role="slider"
+                      tabIndex={0}
+                      aria-label="Adjust Holders, Swaps, and Thesis panel height"
+                      aria-valuemin={54}
+                      aria-valuemax={700}
+                      aria-valuenow={Math.round(activityPanelHeight)}
+                      onPointerDown={startPanelDrag}
+                      onDoubleClick={togglePanelExpand}
+                      onKeyDown={(e) => {
+                        if (e.key === "ArrowUp") {
+                          e.preventDefault();
+                          adjustPanelHeight(40);
+                        } else if (e.key === "ArrowDown") {
+                          e.preventDefault();
+                          adjustPanelHeight(-40);
+                        }
+                      }}
+                      title="Drag up or down to adjust panel"
+                      className="group flex h-5 w-full shrink-0 cursor-ns-resize touch-none select-none items-center justify-center rounded-t-xl hover:bg-slate-800/40"
                     >
-                      <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-slate-800 bg-[#0D1118]">
-                        <Lock className="h-8 w-8 text-slate-300" />
-                      </div>
+                      <div className="h-1 w-10 rounded-full bg-slate-600/85 transition group-hover:bg-slate-400" />
                     </div>
-                  ) : (
-                    <div className="p-4">
+
+                    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 px-4 pb-2 pt-0.5">
+                      <div className="flex items-center gap-1">
+                        {(
+                          [
+                            {
+                              id: "holders",
+                              label: `Holders (${safeNum(selected.holders).toLocaleString()})`,
+                            },
+                            { id: "swaps", label: "Swaps" },
+                            {
+                              id: "thesis",
+                              label: mirrorThesisLocked
+                                ? "Thesis (Locked)"
+                                : `Thesis (${visibleTheses.length})`,
+                            },
+                          ] as const
+                        ).map((tab) => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => {
+                              setActivityTab(tab.id);
+                              if (activityPanelHeight < 130) {
+                                const stageH = chartStageRef.current?.clientHeight ?? 560;
+                                setHasUserResizedPanel(true);
+                                setActivityPanelHeight(Math.max(220, Math.round(stageH * 0.46)));
+                              }
+                            }}
+                            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition ${
+                              activityTab === tab.id
+                                ? "bg-slate-800 text-white"
+                                : "text-slate-400 hover:text-slate-200"
+                            }`}
+                          >
+                            {tab.id === "thesis" && mirrorThesisLocked && (
+                              <Lock className="h-3 w-3 text-amber-400" />
+                            )}
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {activityTab === "thesis" && !mirrorThesisLocked && (
+                        <div className="flex items-center gap-3 text-[11px] text-slate-400">
+                          <label className="flex cursor-pointer items-center gap-1.5">
+                            <input
+                              type="checkbox"
+                              checked={thesisOnly}
+                              onChange={(e) => setThesisOnly(e.target.checked)}
+                              className="accent-emerald-500"
+                            />
+                            {selected.symbol} only
+                          </label>
+                          <label className="flex cursor-pointer items-center gap-1.5">
+                            <input
+                              type="checkbox"
+                              checked={followingOnly}
+                              onChange={(e) => setFollowingOnly(e.target.checked)}
+                              className="accent-emerald-500"
+                            />
+                            My notes only
+                          </label>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Scrollable Panel Body */}
+                    <div className="flex-1 min-h-0 overflow-y-auto">
+                      {/* Thesis Locked Blank Dark Screen With Padlock Icon */}
+                      {activityTab === "thesis" && mirrorThesisLocked ? (
+                        <div
+                          data-testid="thesis-locked-screen"
+                          className="flex min-h-[260px] flex-col items-center justify-center bg-[#07090D] p-8"
+                        >
+                          <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-slate-800 bg-[#0D1118]">
+                            <Lock className="h-8 w-8 text-slate-300" />
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="p-4">
                       {activityTab === "thesis" && (
                         <div className="space-y-3">
                           <div className="flex flex-wrap gap-2">
@@ -3025,10 +3148,12 @@ function MirrorMarketPage() {
                           </table>
                         </div>
                       )}
+                        </div>
+                      )}
                     </div>
-                  )}
+                  </div>
                 </div>
-              </>
+              </div>
             ) : (
               <div className="p-12 text-center text-sm text-slate-400">
                 No active markets available yet. Add a market in Admin → Mirror Market.
