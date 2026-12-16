@@ -612,16 +612,24 @@ function MirrorMarketPage() {
       const stageH = el.clientHeight;
       if (stageH <= 0) return;
       const compact = isSmallLandscape || (isPortraitMobile && forceLandscape);
-      const maxH = Math.max(150, stageH - (compact ? 110 : 135));
-      if (!hasUserResizedChart) {
-        setChartHeightPx(compact ? Math.max(155, Math.min(230, Math.round(stageH * 0.5))) : Math.max(240, Math.min(340, Math.round(stageH * 0.54))));
+      const minChart = compact ? 165 : 220;
+      const minPanel = 46;
+      const defaultChart = compact
+        ? Math.max(185, Math.min(290, Math.round(stageH * 0.68)))
+        : Math.max(280, Math.min(440, Math.round(stageH * 0.6)));
+      const defaultPanel = compact
+        ? Math.max(76, stageH - defaultChart)
+        : Math.max(170, stageH - defaultChart);
+
+      if (!hasUserResizedChart && !hasUserResizedPanel) {
+        setChartHeightPx(defaultChart);
+        setActivityPanelHeight(defaultPanel);
+      } else {
+        setChartHeightPx((prev) => Math.max(minChart, Math.min(920, prev)));
+        setActivityPanelHeight((prev) =>
+          Math.max(minPanel, Math.min(Math.max(260, stageH + 180), prev)),
+        );
       }
-      setActivityPanelHeight((prev) => {
-        if (!hasUserResizedPanel) {
-          return compact ? Math.max(130, Math.min(maxH, stageH - 180)) : Math.max(180, Math.min(maxH, stageH - 330));
-        }
-        return Math.max(54, Math.min(maxH, prev));
-      });
     };
     syncBounds();
     if (typeof ResizeObserver === "undefined") return;
@@ -645,31 +653,65 @@ function MirrorMarketPage() {
     const ro = new ResizeObserver(updateChartBox);
     ro.observe(wrap);
     return () => ro.disconnect();
-  }, [selected?.id, leftTab, replayHolderKey, chartHeightPx]);
+  }, [selected?.id, leftTab, replayHolderKey, chartHeightPx, activityPanelHeight, isSmallLandscape, isPortraitMobile, forceLandscape]);
+
+  const toVisualPoint = (ev: { clientX: number; clientY: number }) =>
+    isPortraitMobile && forceLandscape
+      ? { x: ev.clientY, y: -ev.clientX }
+      : { x: ev.clientX, y: ev.clientY };
 
   const adjustChartHeight = (deltaPx: number) => {
+    const compact = isSmallLandscape || (isPortraitMobile && forceLandscape);
+    const minChart = compact ? 155 : 200;
     setHasUserResizedChart(true);
     setChartHeightPx((prev) => {
-      const next = Math.round(Math.max(145, Math.min(640, prev + deltaPx)));
+      const next = Math.round(Math.max(minChart, Math.min(920, prev + deltaPx)));
       if (deltaPx > 0 && centerChartScrollRef.current) {
-        centerChartScrollRef.current.scrollTop += Math.round(deltaPx * 0.6);
+        centerChartScrollRef.current.scrollTop += Math.round(deltaPx * 0.55);
       }
       return next;
     });
   };
 
+  const toggleBigChart = () => {
+    const stageH = chartStageRef.current?.clientHeight ?? 560;
+    const compact = isSmallLandscape || (isPortraitMobile && forceLandscape);
+    const bigTarget = compact
+      ? Math.max(280, Math.round(stageH * 0.86))
+      : Math.max(520, Math.round(stageH * 0.88));
+    setHasUserResizedChart(true);
+    setHasUserResizedPanel(true);
+    if (chartHeightPx >= bigTarget - 40) {
+      const resetChart = compact
+        ? Math.max(185, Math.min(280, Math.round(stageH * 0.68)))
+        : Math.max(280, Math.min(420, Math.round(stageH * 0.58)));
+      setChartHeightPx(resetChart);
+      setActivityPanelHeight(compact ? Math.max(80, stageH - resetChart) : Math.max(180, stageH - resetChart));
+    } else {
+      setChartHeightPx(bigTarget);
+      setActivityPanelHeight(48);
+      if (centerChartScrollRef.current) {
+        centerChartScrollRef.current.scrollTop += 64;
+      }
+    }
+  };
+
   const startChartHeightDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
-    const startY = e.clientY;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const startPt = toVisualPoint(e);
     const startH = chartHeightPx;
-    let lastClientY = startY;
+    let lastY = startPt.y;
+    const compact = isSmallLandscape || (isPortraitMobile && forceLandscape);
+    const minChart = compact ? 155 : 200;
     setHasUserResizedChart(true);
     setIsResizingPanel(true);
 
     const onMove = (ev: PointerEvent) => {
-      const dy = ev.clientY - lastClientY;
-      lastClientY = ev.clientY;
-      const nextH = Math.round(Math.max(145, Math.min(640, startH + (ev.clientY - startY))));
+      const pt = toVisualPoint(ev);
+      const dy = pt.y - lastY;
+      lastY = pt.y;
+      const nextH = Math.round(Math.max(minChart, Math.min(920, startH + (pt.y - startPt.y))));
       setChartHeightPx(nextH);
       if (dy > 0 && centerChartScrollRef.current) {
         centerChartScrollRef.current.scrollTop += Math.round(dy * 0.45);
@@ -688,40 +730,72 @@ function MirrorMarketPage() {
 
   const adjustPanelHeight = (deltaPx: number) => {
     const stageH = chartStageRef.current?.clientHeight ?? 600;
-    const maxH = Math.max(180, stageH - 120);
+    const compact = isSmallLandscape || (isPortraitMobile && forceLandscape);
+    const minChart = compact ? 155 : 200;
+    const maxPanel = Math.max(240, stageH + 140);
     setHasUserResizedPanel(true);
-    setActivityPanelHeight((prev) => Math.round(Math.max(54, Math.min(maxH, prev + deltaPx))));
-    if (deltaPx > 0 && centerChartScrollRef.current) {
-      centerChartScrollRef.current.scrollTop += Math.round(deltaPx * 0.5);
+    setHasUserResizedChart(true);
+    const nextPanel = Math.round(Math.max(46, Math.min(maxPanel, activityPanelHeight + deltaPx)));
+    const actualDelta = nextPanel - activityPanelHeight;
+    setActivityPanelHeight(nextPanel);
+    setChartHeightPx((prev) => Math.round(Math.max(minChart, Math.min(920, prev - actualDelta))));
+    if (actualDelta > 0 && centerChartScrollRef.current) {
+      centerChartScrollRef.current.scrollTop += Math.round(actualDelta * 0.5);
     }
   };
 
   const togglePanelExpand = () => {
     const stageH = chartStageRef.current?.clientHeight ?? 600;
-    const maxH = Math.max(180, stageH - 120);
-    const defaultH = Math.max(180, Math.min(maxH, stageH - 330));
+    const compact = isSmallLandscape || (isPortraitMobile && forceLandscape);
+    const minChart = compact ? 155 : 190;
+    const expandedPanel = Math.max(220, stageH - minChart);
     setHasUserResizedPanel(true);
-    setActivityPanelHeight((prev) => (prev > defaultH + 40 ? defaultH : maxH));
+    setHasUserResizedChart(true);
+    if (activityPanelHeight <= 80) {
+      const balancedChart = compact
+        ? Math.max(185, Math.min(280, Math.round(stageH * 0.68)))
+        : Math.max(280, Math.min(420, Math.round(stageH * 0.58)));
+      setChartHeightPx(balancedChart);
+      setActivityPanelHeight(Math.max(80, stageH - balancedChart));
+    } else if (activityPanelHeight > expandedPanel - 40) {
+      // Collapse panel down so user gets a much bigger chart
+      setActivityPanelHeight(46);
+      setChartHeightPx(Math.max(minChart + 90, Math.min(920, stageH - 46)));
+    } else {
+      setActivityPanelHeight(expandedPanel);
+      setChartHeightPx(minChart);
+    }
   };
 
   const startPanelDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
-    const startY = e.clientY;
-    const startH = activityPanelHeight;
-    let lastClientY = startY;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const startPt = toVisualPoint(e);
+    const startPanelH = activityPanelHeight;
+    const startChartH = chartHeightPx;
+    let lastY = startPt.y;
     const stageH = chartStageRef.current?.clientHeight ?? 600;
-    const maxH = Math.max(180, stageH - 120);
+    const compact = isSmallLandscape || (isPortraitMobile && forceLandscape);
+    const minChart = compact ? 155 : 190;
+    const maxPanel = Math.max(240, stageH + 140);
     setHasUserResizedPanel(true);
+    setHasUserResizedChart(true);
     setIsResizingPanel(true);
 
     const onMove = (ev: PointerEvent) => {
-      const dy = lastClientY - ev.clientY;
-      lastClientY = ev.clientY;
-      const nextH = Math.round(Math.max(54, Math.min(maxH, startH + (startY - ev.clientY))));
-      setActivityPanelHeight(nextH);
-      // Push Pair Header + Chart Toolbar above the chart upward as panel expands upward
-      if (dy > 0 && centerChartScrollRef.current) {
-        centerChartScrollRef.current.scrollTop += Math.round(dy * 0.45);
+      const pt = toVisualPoint(ev);
+      const dyUp = lastY - pt.y;
+      lastY = pt.y;
+      // Dragging handle DOWN shrinks panel toward 46px and grows chart bigger; dragging UP grows panel
+      const rawNextPanel = startPanelH + (startPt.y - pt.y);
+      const nextPanel = Math.round(Math.max(46, Math.min(maxPanel, rawNextPanel)));
+      const panelDelta = nextPanel - startPanelH;
+      const nextChart = Math.round(Math.max(minChart, Math.min(920, startChartH - panelDelta)));
+      setActivityPanelHeight(nextPanel);
+      setChartHeightPx(nextChart);
+      // Push header/toolbar above the chart upward when expanding panel upward
+      if (dyUp > 0 && centerChartScrollRef.current) {
+        centerChartScrollRef.current.scrollTop += Math.round(dyUp * 0.4);
       }
     };
     const onUp = () => {
@@ -1302,9 +1376,9 @@ function MirrorMarketPage() {
         <div
           className={`grid flex-1 min-h-0 gap-0 ${
             landscapeActive
-              ? "grid-cols-[215px_minmax(0,1fr)_240px] divide-x divide-y-0 overflow-hidden"
+              ? "grid-cols-[175px_minmax(0,1fr)_185px] sm:grid-cols-[195px_minmax(0,1fr)_205px] divide-x divide-y-0 overflow-hidden"
               : isSmallLandscape
-                ? "grid-cols-[225px_minmax(0,1fr)_250px] divide-x divide-y-0 overflow-hidden"
+                ? "grid-cols-[180px_minmax(0,1fr)_190px] sm:grid-cols-[205px_minmax(0,1fr)_215px] divide-x divide-y-0 overflow-hidden"
                 : splitLayout === "right"
                   ? "divide-y divide-slate-800/80 lg:divide-x lg:divide-y-0 lg:overflow-hidden lg:grid-cols-[300px_minmax(0,1fr)_360px]"
                   : "divide-y divide-slate-800/80 lg:divide-x lg:divide-y-0 lg:overflow-hidden lg:grid-cols-[285px_minmax(0,1fr)_330px]"
@@ -2519,15 +2593,17 @@ function MirrorMarketPage() {
               >
                 {/* Pair Header & Stats */}
                 <div
-                  className={`flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 ${
-                    compactLandscape ? "px-3 py-1.5" : "px-4 py-3"
+                  className={`flex shrink-0 items-center justify-between gap-2 border-b border-slate-800/80 ${
+                    compactLandscape
+                      ? "flex-nowrap overflow-x-auto px-2.5 py-1 whitespace-nowrap"
+                      : "flex-wrap px-4 py-3"
                   }`}
                 >
-                  <div className="flex items-center gap-3">
-                    <TokenSymbolIcon symbol={selected.symbol} size={compactLandscape ? 32 : 40} />
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <TokenSymbolIcon symbol={selected.symbol} size={compactLandscape ? 26 : 40} />
                     <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h1 className="font-[Space_Grotesk] text-lg font-bold tracking-tight text-white">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h1 className={`font-[Space_Grotesk] font-bold tracking-tight text-white ${compactLandscape ? "text-sm" : "text-lg"}`}>
                           {selected.pair}
                         </h1>
                         <span className="text-xs text-slate-400">
@@ -2544,8 +2620,8 @@ function MirrorMarketPage() {
                           </span>
                         )}
                       </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-3 text-xs tabular-nums">
-                        <span className="text-base font-bold text-white">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-2.5 text-xs tabular-nums">
+                        <span className={`font-bold text-white ${compactLandscape ? "text-xs" : "text-base"}`}>
                           {formatSpotPrice(selected.price)}
                         </span>
                         <span
@@ -2565,7 +2641,7 @@ function MirrorMarketPage() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-4 gap-4 text-xs tabular-nums">
+                  <div className={`grid grid-cols-4 shrink-0 text-xs tabular-nums ${compactLandscape ? "gap-2.5 text-[11px]" : "gap-4"}`}>
                     <div>
                       <div className="text-[10px] text-slate-400">MCap</div>
                       <div className="font-semibold text-slate-100">
@@ -2595,17 +2671,19 @@ function MirrorMarketPage() {
 
                 {/* Chart Toolbar */}
                 <div
-                  className={`flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 bg-[#0D1118] text-xs ${
-                    compactLandscape ? "px-3 py-1" : "px-4 py-2"
+                  className={`flex shrink-0 items-center justify-between gap-1.5 border-b border-slate-800/80 bg-[#0D1118] text-xs ${
+                    compactLandscape
+                      ? "flex-nowrap overflow-x-auto px-2.5 py-1 whitespace-nowrap"
+                      : "flex-wrap px-4 py-2"
                   }`}
                 >
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex items-center gap-1 shrink-0">
                     {(["1m", "5m", "15m", "1h"] as ChartTimeframe[]).map((tf) => (
                       <button
                         key={tf}
                         type="button"
                         onClick={() => setTimeframe(tf)}
-                        className={`rounded px-2 py-1 font-medium transition ${
+                        className={`rounded px-2 py-0.5 font-medium transition ${
                           timeframe === tf
                             ? "bg-slate-800 text-white"
                             : "text-slate-400 hover:text-slate-200"
@@ -2618,7 +2696,7 @@ function MirrorMarketPage() {
                     <button
                       type="button"
                       onClick={() => setShowIndicators((v) => !v)}
-                      className={`inline-flex items-center gap-1 rounded px-2.5 py-1 font-medium transition ${
+                      className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium transition ${
                         showIndicators
                           ? "bg-sky-500/20 text-sky-300"
                           : "text-slate-400 hover:text-slate-200"
@@ -2671,13 +2749,13 @@ function MirrorMarketPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1 shrink-0">
                     {(["1D", "1W", "1M", "3M", "1Y"] as ChartRange[]).map((r) => (
                       <button
                         key={r}
                         type="button"
                         onClick={() => setChartRange(r)}
-                        className={`rounded px-2 py-1 font-medium transition ${
+                        className={`rounded px-1.5 py-0.5 font-medium transition ${
                           chartRange === r
                             ? "bg-emerald-500/20 text-emerald-400"
                             : "text-slate-400 hover:text-slate-200"
@@ -2693,20 +2771,20 @@ function MirrorMarketPage() {
                 <div
                   ref={chartStageRef}
                   className={`flex flex-1 ${
-                    compactLandscape ? "min-h-[210px]" : "min-h-[320px]"
+                    compactLandscape ? "min-h-[190px]" : "min-h-[340px]"
                   } flex-col bg-[#090C12] ${
                     isResizingPanel || isDraggingChart ? "select-none" : ""
                   }`}
                 >
-                  {/* Interactive Adjustable Chart Box (pan history, zoom wheel, drag Y-axis, drag height handle) */}
+                  {/* Interactive Adjustable Chart Box (pan history, zoom wheel, drag Y-axis, expand bigger on any device) */}
                   <div
                     style={{ height: `${chartHeightPx}px` }}
-                    className="flex shrink-0 min-h-[145px] flex-col overflow-hidden bg-[#090C12]"
+                    className="flex shrink-0 min-h-[155px] flex-col overflow-hidden bg-[#090C12]"
                   >
-                    {/* OHLC Hover Strip + Scroll Chart Page Up / Height Controls */}
+                    {/* OHLC Hover Strip + Height / Big Chart Controls */}
                     {activeCandle && chartStats && (
-                      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800/60 bg-[#0B0E14] px-4 py-1 text-[11px] tabular-nums text-slate-400">
-                        <div className="flex flex-wrap items-center gap-3">
+                      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800/60 bg-[#0B0E14] px-3 py-1 text-[11px] tabular-nums text-slate-400">
+                        <div className="flex flex-wrap items-center gap-2.5">
                           <span className="font-semibold text-slate-200">
                             {selected.pair} · {timeframe}
                           </span>
@@ -2748,72 +2826,104 @@ function MirrorMarketPage() {
                                 : formatSpotPrice(activeCandle.close)}
                             </strong>
                           </span>
-                          <span>
+                          <span className={compactLandscape ? "hidden sm:inline" : ""}>
                             Vol{" "}
                             <strong className="text-slate-200">
                               {formatCompactUsd(activeCandle.volume)}
                             </strong>
                           </span>
                         </div>
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
-                            onClick={() => adjustChartHeight(-36)}
+                            onClick={() => adjustChartHeight(-44)}
                             className="rounded border border-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-800"
-                            title="Compact chart height"
+                            title="Smaller chart"
                           >
                             −H
                           </button>
                           <button
                             type="button"
-                            onClick={() => adjustChartHeight(44)}
+                            onClick={() => adjustChartHeight(56)}
                             className="rounded border border-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-800"
-                            title="Expand chart & push header upward"
+                            title="Bigger chart"
                           >
                             +H
+                          </button>
+                          <button
+                            type="button"
+                            onClick={toggleBigChart}
+                            className="inline-flex items-center gap-1 rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300 hover:bg-emerald-500/20"
+                            title="Toggle bigger chart view"
+                          >
+                            <Maximize2 className="h-2.5 w-2.5" />
+                            <span>Big</span>
                           </button>
                         </div>
                       </div>
                     )}
 
-                    {/* Interactive SVG Candlestick & Volume Chart (Pan, Wheel Zoom, Y-Axis Scale, Live Crosshair) */}
+                    {/* Interactive SVG Candlestick & Volume Chart (1:1 crisp pixel scaling across all devices) */}
                     <div
                       ref={chartSvgWrapRef}
-                      className="relative flex-1 min-h-[90px] w-full overflow-hidden bg-[#090C12] px-2 pt-1.5 pb-1"
+                      className="relative flex-1 min-h-[105px] w-full overflow-hidden bg-[#090C12] px-1.5 pt-1 pb-0.5"
                     >
                       {chartStats && (() => {
-                        const svgW = 800;
-                        const svgH = Math.max(
-                          110,
-                          Math.round(svgW * (chartBoxSize.height / Math.max(320, chartBoxSize.width))),
-                        );
-                        const plotTop = 12;
-                        const plotBottom = svgH - 8;
-                        const volBandH = Math.max(18, Math.round(svgH * 0.16));
-                        const candleBottom = Math.max(plotTop + 40, plotBottom - volBandH - 6);
-                        const candleSpan = Math.max(40, candleBottom - plotTop);
-                        const slotW = 695 / Math.max(1, visibleCandles.length);
+                        const svgW = Math.max(360, Math.round(chartBoxSize.width));
+                        const svgH = Math.max(125, Math.round(chartBoxSize.height));
+                        const axisW = compactLandscape ? 60 : 72;
+                        const axisLeft = svgW - axisW;
+                        const plotLeft = 8;
+                        const candleLeft = 12;
+                        const plotSpanX = Math.max(120, axisLeft - candleLeft - 6);
+                        const plotTop = 10;
+                        const plotBottom = svgH - 6;
+                        const volBandH = Math.max(16, Math.round(svgH * 0.16));
+                        const candleBottom = Math.max(plotTop + 42, plotBottom - volBandH - 5);
+                        const candleSpan = Math.max(42, candleBottom - plotTop);
+                        const slotW = plotSpanX / Math.max(1, visibleCandles.length);
+
+                        const mapClientToSvg = (clientX: number, clientY: number) => {
+                          const svgEl = chartSvgRef.current;
+                          if (!svgEl) return { svgX: 0, svgY: 0, visualWidthPx: 400 };
+                          const rect = svgEl.getBoundingClientRect();
+                          if (landscapeActive) {
+                            // Container is rotated 90deg clockwise
+                            const normX = (clientY - rect.top) / Math.max(1, rect.height);
+                            const normY = 1 - (clientX - rect.left) / Math.max(1, rect.width);
+                            return {
+                              svgX: normX * svgW,
+                              svgY: normY * svgH,
+                              visualWidthPx: Math.max(120, rect.height),
+                            };
+                          }
+                          const normX = (clientX - rect.left) / Math.max(1, rect.width);
+                          const normY = (clientY - rect.top) / Math.max(1, rect.height);
+                          return {
+                            svgX: normX * svgW,
+                            svgY: normY * svgH,
+                            visualWidthPx: Math.max(120, rect.width),
+                          };
+                        };
 
                         const handleSvgPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
-                          const svgEl = chartSvgRef.current;
-                          if (!svgEl) return;
-                          const rect = svgEl.getBoundingClientRect();
-                          const relX = ((e.clientX - rect.left) / Math.max(1, rect.width)) * svgW;
-                          const startX = e.clientX;
-                          const startY = e.clientY;
+                          e.currentTarget.setPointerCapture?.(e.pointerId);
+                          const { svgX, visualWidthPx } = mapClientToSvg(e.clientX, e.clientY);
+                          const startPt = toVisualPoint(e);
                           const startPan = chartPanOffset;
                           const startYZoom = yZoomFactor;
-                          const scalingAxis = relX >= 720;
+                          const scalingAxis = svgX >= axisLeft - 4;
                           setIsDraggingChart(true);
 
                           const onMove = (ev: PointerEvent) => {
+                            const pt = toVisualPoint(ev);
                             if (scalingAxis) {
-                              const dy = startY - ev.clientY;
+                              const dy = startPt.y - pt.y;
                               const nextZ = Math.max(0.45, Math.min(2.6, startYZoom + dy / 140));
                               setYZoomFactor(nextZ);
                             } else {
-                              const dx = ev.clientX - startX;
-                              const pxPerCandle = Math.max(4, (rect.width * 0.85) / Math.max(1, visibleCandleCount));
+                              const dx = pt.x - startPt.x;
+                              const pxPerCandle = Math.max(4, (visualWidthPx * 0.82) / Math.max(1, visibleCandleCount));
                               const candleDelta = Math.round(dx / pxPerCandle);
                               const maxPan = Math.max(0, candles.length - visibleCandleCount);
                               setChartPanOffset(Math.max(0, Math.min(maxPan, startPan + candleDelta)));
@@ -2831,14 +2941,10 @@ function MirrorMarketPage() {
                         };
 
                         const handleSvgPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-                          const svgEl = chartSvgRef.current;
-                          if (!svgEl) return;
-                          const rect = svgEl.getBoundingClientRect();
-                          const svgX = ((e.clientX - rect.left) / Math.max(1, rect.width)) * svgW;
-                          const svgY = ((e.clientY - rect.top) / Math.max(1, rect.height)) * svgH;
+                          const { svgX, svgY } = mapClientToSvg(e.clientX, e.clientY);
                           const clampedIdx = Math.max(
                             0,
-                            Math.min(visibleCandles.length - 1, Math.floor((svgX - 14) / Math.max(1, slotW))),
+                            Math.min(visibleCandles.length - 1, Math.floor((svgX - candleLeft) / Math.max(1, slotW))),
                           );
                           setHoverCandleIdx(clampedIdx);
                           const yNorm = Math.max(0, Math.min(1, (svgY - plotTop) / Math.max(1, candleSpan)));
@@ -2877,19 +2983,19 @@ function MirrorMarketPage() {
                               return (
                                 <g key={t}>
                                   <line
-                                    x1="8"
+                                    x1={plotLeft}
                                     y1={y}
-                                    x2="725"
+                                    x2={axisLeft}
                                     y2={y}
                                     stroke="#1e293b"
                                     strokeDasharray="3 4"
                                     strokeWidth="1"
                                   />
                                   <text
-                                    x="732"
+                                    x={axisLeft + 6}
                                     y={y + 3}
                                     fill="#64748b"
-                                    fontSize="10"
+                                    fontSize={compactLandscape ? "9" : "10"}
                                     fontFamily="monospace"
                                     className="cursor-ns-resize"
                                   >
@@ -2903,9 +3009,9 @@ function MirrorMarketPage() {
 
                             {/* Drag zone hint on Y-axis */}
                             <rect
-                              x="725"
+                              x={axisLeft}
                               y={plotTop}
-                              width="74"
+                              width={axisW}
                               height={candleSpan}
                               fill="transparent"
                               className="cursor-ns-resize"
@@ -2920,7 +3026,7 @@ function MirrorMarketPage() {
                                   strokeOpacity="0.85"
                                   points={chartStats.ema9
                                     .map((v, i) => {
-                                      const x = 14 + i * slotW + slotW / 2;
+                                      const x = candleLeft + i * slotW + slotW / 2;
                                       const y =
                                         plotTop +
                                         ((chartStats.maxP - v) / chartStats.span) * candleSpan;
@@ -2935,7 +3041,7 @@ function MirrorMarketPage() {
                                   strokeOpacity="0.75"
                                   points={chartStats.ema21
                                     .map((v, i) => {
-                                      const x = 14 + i * slotW + slotW / 2;
+                                      const x = candleLeft + i * slotW + slotW / 2;
                                       const y =
                                         plotTop +
                                         ((chartStats.maxP - v) / chartStats.span) * candleSpan;
@@ -2947,7 +3053,7 @@ function MirrorMarketPage() {
                             )}
 
                             {visibleCandles.map((c, i) => {
-                              const x = 14 + i * slotW + slotW / 2;
+                              const x = candleLeft + i * slotW + slotW / 2;
                               const o = c.open * chartStats.factor;
                               const h = c.high * chartStats.factor;
                               const l = c.low * chartStats.factor;
@@ -2975,7 +3081,7 @@ function MirrorMarketPage() {
                                   {isHovered && (
                                     <line
                                       x1={x}
-                                      y1="6"
+                                      y1="4"
                                       x2={x}
                                       y2={plotBottom}
                                       stroke="#64748b"
@@ -3002,7 +3108,7 @@ function MirrorMarketPage() {
                                   <rect
                                     x={x - Math.max(2.5, slotW * 0.32)}
                                     y={bodyTop}
-                                    width={Math.max(5, slotW * 0.64)}
+                                    width={Math.max(4.5, slotW * 0.64)}
                                     height={bodyH}
                                     fill={color}
                                     rx="1"
@@ -3015,28 +3121,28 @@ function MirrorMarketPage() {
                             {hoverY !== null && hoverVal !== null && (
                               <g className="pointer-events-none">
                                 <line
-                                  x1="8"
+                                  x1={plotLeft}
                                   y1={hoverY}
-                                  x2="725"
+                                  x2={axisLeft}
                                   y2={hoverY}
                                   stroke="#475569"
                                   strokeDasharray="2 3"
                                   strokeWidth="1"
                                 />
                                 <rect
-                                  x="727"
+                                  x={axisLeft + 2}
                                   y={hoverY - 9}
-                                  width="70"
+                                  width={axisW - 4}
                                   height="18"
                                   rx="3"
                                   fill="#334155"
                                 />
                                 <text
-                                  x="762"
+                                  x={axisLeft + axisW / 2}
                                   y={hoverY + 3}
                                   textAnchor="middle"
                                   fill="#f8fafc"
-                                  fontSize="9.5"
+                                  fontSize={compactLandscape ? "8.5" : "9.5"}
                                   fontWeight="600"
                                   fontFamily="monospace"
                                 >
@@ -3063,28 +3169,28 @@ function MirrorMarketPage() {
                               return (
                                 <g className="pointer-events-none">
                                   <line
-                                    x1="8"
+                                    x1={plotLeft}
                                     y1={yLive}
-                                    x2="725"
+                                    x2={axisLeft}
                                     y2={yLive}
                                     stroke="#10b981"
                                     strokeDasharray="4 3"
                                     strokeWidth="1.2"
                                   />
                                   <rect
-                                    x="727"
+                                    x={axisLeft + 2}
                                     y={yLive - 10}
-                                    width="70"
+                                    width={axisW - 4}
                                     height="20"
                                     rx="4"
                                     fill="#10b981"
                                   />
                                   <text
-                                    x="762"
+                                    x={axisLeft + axisW / 2}
                                     y={yLive + 3}
                                     textAnchor="middle"
                                     fill="#020617"
-                                    fontSize="10"
+                                    fontSize={compactLandscape ? "9" : "10"}
                                     fontWeight="700"
                                     fontFamily="monospace"
                                   >
@@ -3098,48 +3204,45 @@ function MirrorMarketPage() {
                       })()}
                     </div>
 
-                    {/* Chart bottom resize handle (drag chart vertically & push header upward) */}
+                    {/* Chart bottom resize handle (drag chart vertically for bigger chart & push header upward) */}
                     <div
                       onPointerDown={startChartHeightDrag}
-                      onDoubleClick={() => {
-                        setHasUserResizedChart(false);
-                        setChartHeightPx(290);
-                      }}
-                      title="Drag to resize chart height"
-                      className="group flex h-3 w-full shrink-0 cursor-ns-resize touch-none select-none items-center justify-center border-t border-slate-800/60 bg-[#0B0E14] hover:bg-slate-800/50"
+                      onDoubleClick={toggleBigChart}
+                      title="Drag down for bigger chart or double-click"
+                      className="group flex h-3.5 w-full shrink-0 cursor-ns-resize touch-none select-none items-center justify-center border-t border-slate-800/60 bg-[#0B0E14] hover:bg-slate-800/50"
                     >
-                      <div className="h-0.5 w-8 rounded-full bg-slate-700 transition group-hover:bg-slate-400" />
+                      <div className="h-0.5 w-10 rounded-full bg-slate-700 transition group-hover:bg-slate-400" />
                     </div>
                   </div>
 
-                  {/* Adjustable Bottom Box for Holders / Swaps / Thesis */}
+                  {/* Adjustable Bottom Box for Holders / Swaps / Thesis (syncs with chart height) */}
                   <div
                     style={{ height: `${activityPanelHeight}px` }}
-                    className="relative z-20 flex flex-1 min-h-[54px] flex-col rounded-t-xl border-t border-slate-700/80 bg-[#0D1118] shadow-[0_-12px_32px_rgba(0,0,0,0.65)]"
+                    className="relative z-20 flex shrink-0 min-h-[46px] flex-col rounded-t-xl border-t border-slate-700/80 bg-[#0D1118] shadow-[0_-12px_32px_rgba(0,0,0,0.65)]"
                   >
-                    {/* Centered Pill Drag Handle */}
+                    {/* Centered Pill Drag Handle — drag up for Holders, drag down for a bigger chart */}
                     <div
                       role="slider"
                       tabIndex={0}
-                      aria-label="Adjust Holders, Swaps, and Thesis panel height"
-                      aria-valuemin={54}
-                      aria-valuemax={700}
+                      aria-label="Drag up or down to resize Holders panel and chart"
+                      aria-valuemin={46}
+                      aria-valuemax={720}
                       aria-valuenow={Math.round(activityPanelHeight)}
                       onPointerDown={startPanelDrag}
                       onDoubleClick={togglePanelExpand}
                       onKeyDown={(e) => {
                         if (e.key === "ArrowUp") {
                           e.preventDefault();
-                          adjustPanelHeight(40);
+                          adjustPanelHeight(44);
                         } else if (e.key === "ArrowDown") {
                           e.preventDefault();
-                          adjustPanelHeight(-40);
+                          adjustPanelHeight(-44);
                         }
                       }}
-                      title="Drag up or down to adjust panel"
-                      className="group flex h-5 w-full shrink-0 cursor-ns-resize touch-none select-none items-center justify-center rounded-t-xl hover:bg-slate-800/40"
+                      title="Drag up or down to resize chart and panel (double-click to toggle size)"
+                      className="group flex h-6 w-full shrink-0 cursor-ns-resize touch-none select-none items-center justify-center rounded-t-xl hover:bg-slate-800/50 active:bg-slate-800/70"
                     >
-                      <div className="h-1 w-10 rounded-full bg-slate-600/85 transition group-hover:bg-slate-400" />
+                      <div className="h-1.5 w-14 rounded-full bg-slate-500/85 transition group-hover:w-16 group-hover:bg-emerald-400/90" />
                     </div>
 
                     <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 px-4 pb-2 pt-0.5">
