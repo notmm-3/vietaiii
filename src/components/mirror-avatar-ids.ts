@@ -1,4 +1,4 @@
-export const UNIQUE_AVATAR_IDS = [
+const BASE_AVATAR_IDS = [
   "default-pink",
   "face-alex",
   "anime-emerald",
@@ -57,10 +57,21 @@ export const UNIQUE_AVATAR_IDS = [
   "emerald-ibis",
 ] as const;
 
+const GENERATED_AVATAR_IDS = Array.from(
+  { length: 340 },
+  (_, idx) => `gen-${String(idx + 1).padStart(3, "0")}`,
+);
+
+export const UNIQUE_AVATAR_IDS: readonly string[] = [
+  ...BASE_AVATAR_IDS,
+  ...GENERATED_AVATAR_IDS,
+];
+
 export function pickUniqueAvatarId(usedIds: Iterable<string>, seedIndex = 0): string {
   const used = new Set(usedIds);
   for (const id of UNIQUE_AVATAR_IDS) {
     if (id !== "default-pink" && !used.has(id)) return id;
   }
-  return UNIQUE_AVATAR_IDS[(seedIndex % (UNIQUE_AVATAR_IDS.length - 1)) + 1] ?? "face-alex";
+  const fallbackIdx = (seedIndex % (UNIQUE_AVATAR_IDS.length - 1)) + 1;
+  return `gen-x-${fallbackIdx}-${used.size}`;
 }
